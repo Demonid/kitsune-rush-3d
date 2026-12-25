@@ -296,6 +296,29 @@ export class InputManager {
     return this.inputMode;
   }
 
+  public syncButtons(): void {
+    this.keyJustPressed.clear();
+    this.mouseJustLeft = false;
+    const gp = this.scanExistingGamepad();
+    if (gp) {
+      this.prevGpJump = getButton(gp, 0);
+      this.prevGpSpin = getButton(gp, 2);
+      this.prevGpRoll = getButton(gp, 1) || getButton(gp, 5);
+      this.prevGpTriggerPound = getButton(gp, 6) || getButton(gp, 7);
+      this.prevGpPhase = getButton(gp, 3) || getButton(gp, 4);
+      this.prevGpPause = getButton(gp, 9);
+      this.prevGpReset = getButton(gp, 8);
+    } else {
+      this.prevGpJump = false;
+      this.prevGpSpin = false;
+      this.prevGpRoll = false;
+      this.prevGpTriggerPound = false;
+      this.prevGpPhase = false;
+      this.prevGpPause = false;
+      this.prevGpReset = false;
+    }
+  }
+
   public rumble(intensity: number, durationMs: number): void {
     const gp = this.scanExistingGamepad();
     if (!gp) return;

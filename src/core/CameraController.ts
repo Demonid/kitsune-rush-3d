@@ -6,16 +6,20 @@ const SIDE_Z = 15.0;
 const SIDE_Z_ZOOM_OUT = 19.5;
 const SIDE_Y_OFFSET = 2.3;
 const LOOK_Y_OFFSET = 1.2;
-const LOOK_AHEAD_X = 2.5;
+const HALF_DEADZONE_X = 2.4; // 4.8m horizontal deadzone where Kira turns freely with ZERO camera movement
+const LEAD_X = 3.8;          // 1.4m forward look-ahead past the deadzone edge once committed
+const COMMIT_PUSH_X = 1.2;   // distance pushed past opposite edge before smooth lead flips
 const VERTICAL_DEADZONE = 1.35;
 
 export class CameraController {
   public readonly camera: THREE.PerspectiveCamera;
   private currentPos = new THREE.Vector3(0, 3.0, SIDE_Z);
-  private currentLook = new THREE.Vector3(2.2, 1.2, 0);
+  private currentLook = new THREE.Vector3(1.4, 1.2, 0);
   private anchorY = 0;
-  private facingDir = 1;
-  private smoothLookAheadX = LOOK_AHEAD_X;
+  private boxCenterX = 0;
+  private targetLeadX = LEAD_X;
+  private smoothLeadX = LEAD_X;
+  private commitPushX = 0;
   private currentZ = SIDE_Z;
 
   private peekX = 0;
@@ -65,8 +69,10 @@ export class CameraController {
 
   public snapTo(playerPos: Vec3, _zones: CameraZoneDef[] = []): void {
     this.anchorY = playerPos.y;
-    this.facingDir = 1;
-    this.smoothLookAheadX = LOOK_AHEAD_X;
+    this.boxCenterX = playerPos.x - HALF_DEADZONE_X;
+    this.targetLeadX = LEAD_X;
+    this.smoothLeadX = LEAD_X;
+    this.commitPushX = 0;
     this.currentZ = SIDE_Z;
     this.peekX = 0;
     this.peekY = 0;
@@ -75,13 +81,14 @@ export class CameraController {
     this.camera.fov = SIDE_FOV;
     this.camera.updateProjectionMatrix();
 
+    const focusX = this.boxCenterX + this.smoothLeadX;
     this.currentPos.set(
-      playerPos.x + this.smoothLookAheadX * 0.72,
+      focusX,
       this.anchorY + SIDE_Y_OFFSET,
       this.currentZ
     );
     this.currentLook.set(
-      playerPos.x + this.smoothLookAheadX,
+      focusX,
       this.anchorY + LOOK_Y_OFFSET,
       0
     );
@@ -109,26 +116,35 @@ export class CameraController {
   public updateGameplay(
     dt: number,
     playerPos: Vec3,
-    playerVel: Vec3,
+    _playerVel: Vec3,
     _zones: CameraZoneDef[],
     camInputX: number,
     camInputY: number,
     bossCenter?: Vec3 | null,
     zoomOut = false
   ): void {
-    // Update facing direction for horizontal look-ahead
-    if (playerVel.x > 0.8) {
-      this.facingDir = 1;
-    } else if (playerVel.x < -0.8) {
-      this.facingDir = -1;
+    // Super Mario World / DKC style horizontal deadzone window:
+    // Kira can turn left/right freely inside the window with ZERO camera whip.
+    if (playerPos.x > this.boxCenterX + HALF_DEADZONE_X) {
+      const push = playerPos.x - (this.boxCenterX + HALF_DEADZONE_X);
+      this.boxCenterX = playerPos.x - HALF_DEADZONE_X;
+      this.commitPushX = Math.max(0, this.commitPushX) + push;
+      if (this.commitPushX >= COMMIT_PUSH_X) {
+        this.targetLeadX = LEAD_X;
+      }
+    } else if (playerPos.x < this.boxCenterX - HALF_DEADZONE_X) {
+      const push = this.boxCenterX - HALF_DEADZONE_X - playerPos.x;
+      this.boxCenterX = playerPos.x + HALF_DEADZONE_X;
+      this.commitPushX = Math.min(0, this.commitPushX) - push;
+      if (this.commitPushX <= -COMMIT_PUSH_X) {
+        this.targetLeadX = -LEAD_X;
+      }
     }
 
-    const desiredLookAhead =
-      this.facingDir * LOOK_AHEAD_X + THREE.MathUtils.clamp(playerVel.x * 0.12, -1.6, 1.6);
-    this.smoothLookAheadX = THREE.MathUtils.lerp(
-      this.smoothLookAheadX,
-      desiredLookAhead,
-      1 - Math.exp(-dt * 4.2)
+    this.smoothLeadX = THREE.MathUtils.lerp(
+      this.smoothLeadX,
+      this.targetLeadX,
+      1 - Math.exp(-dt * 2.1)
     );
 
     // Gentle vertical deadzone so tiny hops don't jitter camera
@@ -150,9 +166,10 @@ export class CameraController {
     const targetZ = bossCenter || zoomOut ? SIDE_Z_ZOOM_OUT : SIDE_Z;
     this.currentZ = THREE.MathUtils.lerp(this.currentZ, targetZ, 1 - Math.exp(-dt * 3.2));
 
-    let focusX = playerPos.x + this.smoothLookAheadX + this.peekX;
+    // Strictly parallel X (camPosX === focusX) so there is zero horizontal yaw swivel!
+    let focusX = this.boxCenterX + this.smoothLeadX + this.peekX;
     let focusY = this.anchorY + LOOK_Y_OFFSET + this.peekY;
-    let camPosX = playerPos.x + this.smoothLookAheadX * 0.8 + this.peekX;
+    let camPosX = focusX;
     let camPosY = this.anchorY + SIDE_Y_OFFSET + this.peekY * 0.65;
 
     if (bossCenter) {
@@ -166,8 +183,8 @@ export class CameraController {
     this.tempDesiredPos.set(camPosX, camPosY, this.currentZ);
     this.tempDesiredLook.set(focusX, focusY, 0);
 
-    const posAlpha = 1 - Math.exp(-dt * 7.8);
-    const lookAlpha = 1 - Math.exp(-dt * 10.5);
+    const posAlpha = 1 - Math.exp(-dt * 6.8);
+    const lookAlpha = 1 - Math.exp(-dt * 8.5);
     this.currentPos.lerp(this.tempDesiredPos, posAlpha);
     this.currentLook.lerp(this.tempDesiredLook, lookAlpha);
 

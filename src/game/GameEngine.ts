@@ -765,6 +765,7 @@ export class GameEngine {
     this.mode = 'playing';
     this.menus.hideAll();
     this.hud.show();
+    this.input.syncButtons();
 
     this.clearScene();
     this.physics.reset();
@@ -922,12 +923,14 @@ export class GameEngine {
   private pauseGame(): void {
     if (this.mode !== 'playing') return;
     this.mode = 'paused';
+    this.input.syncButtons();
     this.menus.showPause(this.save, this.input.getInputMode());
   }
 
   private resumeGame(): void {
     if (this.mode !== 'paused') return;
     this.mode = 'playing';
+    this.input.syncButtons();
     this.menus.hideAll();
   }
 

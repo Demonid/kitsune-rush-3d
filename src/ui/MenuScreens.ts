@@ -296,12 +296,21 @@ function ensureMenuStyles(): void {
       gap: 8px;
       text-transform: uppercase;
     }
-    .kr-btn:hover, .kr-btn:focus-visible {
+    .kr-btn:hover, .kr-btn:focus-visible, .kr-btn.kr-pad-focus {
       outline: none;
       transform: translateY(-2px);
       border-color: #ffd166;
-      box-shadow: 0 10px 22px rgba(0, 0, 0, 0.38), 0 0 16px rgba(244, 162, 97, 0.35);
+      box-shadow: 0 10px 22px rgba(0, 0, 0, 0.38), 0 0 16px rgba(244, 162, 97, 0.48), 0 0 0 2px rgba(255, 209, 102, 0.45);
       filter: brightness(1.1);
+    }
+    .kr-slider-row.kr-pad-focus {
+      outline: none;
+      transform: translateY(-1px);
+      border-radius: 10px;
+      padding: 4px 6px;
+      margin: -4px -6px;
+      background: rgba(255, 209, 102, 0.14);
+      box-shadow: 0 0 0 2px rgba(255, 209, 102, 0.72), 0 0 14px rgba(244, 162, 97, 0.35);
     }
     .kr-btn:active {
       transform: translateY(0) scale(0.98);
@@ -1010,38 +1019,111 @@ export class MenuScreens {
   private currentSave: SaveData | null = null;
   private selectedWorld: 1 | 2 | 3 | 4 | 5 = 1;
   private selectedLevelId = 1;
-  private mapActive = false;
+  private activeScreen:
+    | 'none'
+    | 'title'
+    | 'world_map'
+    | 'pause'
+    | 'controls'
+    | 'level_complete'
+    | 'game_over'
+    | 'victory_finale' = 'none';
+  private focusedIndex = 0;
   private gamepadConnected = false;
   private gamepadName = '';
   private returnToScreen: 'title' | 'none' = 'title';
 
-  // Xbox Gamepad polling while on World Map (LB/RB world switch, D-pad/stick nav, A launch, B back)
+  // Unified Xbox Gamepad polling across ALL menu screens
   private padRafId: number | null = null;
+  private padLoopToken = 0;
   private prevPadButtons: Record<string, boolean> = {};
   private padNavCooldown = 0;
+  private padTransitionGuard = 0;
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.mapActive || this.currentLevels.length === 0) return;
-    if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+    if (this.activeScreen === 'none') return;
+
+    if (this.activeScreen === 'world_map') {
+      if (this.currentLevels.length === 0) return;
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        e.preventDefault();
+        this.moveStageSelection(1);
+      } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        e.preventDefault();
+        this.moveStageSelection(-1);
+      } else if (e.key === 'q' || e.key === 'Q' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+        e.preventDefault();
+        this.switchWorld(-1);
+      } else if (e.key === 'e' || e.key === 'E' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        this.switchWorld(1);
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.tryLaunchSelectedLevel();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        this.callbacks.onUiSelect?.();
+        this.callbacks.onBackToTitle?.();
+        if (this.currentSave) this.showTitle(this.currentSave);
+      }
+      return;
+    }
+
+    if (this.activeScreen === 'controls') {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+        e.preventDefault();
+        this.closeControlsModal();
+      }
+      return;
+    }
+
+    // Generic menu navigation (title, pause, level_complete, game_over, victory_finale)
+    const items = this.getFocusableMenuItems();
+    if (items.length === 0) return;
+
+    if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
       e.preventDefault();
-      this.moveStageSelection(1);
+      this.moveMenuFocus(1);
+    } else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+      e.preventDefault();
+      this.moveMenuFocus(-1);
+    } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+      e.preventDefault();
+      if (!this.adjustFocusedSlider(5)) {
+        if (
+          this.activeScreen === 'level_complete' ||
+          this.activeScreen === 'game_over' ||
+          this.activeScreen === 'victory_finale'
+        ) {
+          this.moveMenuFocus(1);
+        }
+      }
     } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
       e.preventDefault();
-      this.moveStageSelection(-1);
-    } else if (e.key === 'q' || e.key === 'Q' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+      if (!this.adjustFocusedSlider(-5)) {
+        if (
+          this.activeScreen === 'level_complete' ||
+          this.activeScreen === 'game_over' ||
+          this.activeScreen === 'victory_finale'
+        ) {
+          this.moveMenuFocus(-1);
+        }
+      }
+    } else if (e.key === 'Enter') {
       e.preventDefault();
-      this.switchWorld(-1);
-    } else if (e.key === 'e' || e.key === 'E' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
-      e.preventDefault();
-      this.switchWorld(1);
-    } else if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      this.tryLaunchSelectedLevel();
+      this.activateFocusedItem();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      this.callbacks.onUiSelect?.();
-      this.callbacks.onBackToTitle?.();
-      if (this.currentSave) this.showTitle(this.currentSave);
+      if (this.activeScreen === 'pause') {
+        this.callbacks.onUiSelect?.();
+        this.callbacks.onResume?.();
+      } else if (this.activeScreen === 'game_over' || this.activeScreen === 'level_complete') {
+        this.callbacks.onUiSelect?.();
+        this.callbacks.onOpenWorldMap?.();
+      } else if (this.activeScreen === 'victory_finale') {
+        this.callbacks.onUiSelect?.();
+        this.callbacks.onBackToTitle?.();
+      }
     }
   };
 
@@ -1097,8 +1179,8 @@ export class MenuScreens {
   }
 
   public hideAll(): void {
-    this.mapActive = false;
-    this.stopPadLoop();
+    this.activeScreen = 'none';
+    this.stopMenuPadLoop();
     [
       this.titleEl,
       this.mapEl,
@@ -1107,7 +1189,10 @@ export class MenuScreens {
       this.completeEl,
       this.gameOverEl,
       this.victoryEl,
-    ].forEach((el) => el.classList.remove('is-active'));
+    ].forEach((el) => {
+      el.classList.remove('is-active');
+      el.querySelectorAll('.kr-pad-focus').forEach((n) => n.classList.remove('kr-pad-focus'));
+    });
   }
 
   public showTitle(save: SaveData): void {
@@ -1187,13 +1272,13 @@ export class MenuScreens {
     });
 
     this.titleEl.classList.add('is-active');
+    this.enterMenuScreen('title', 0);
   }
 
   public showWorldMap(levels: LevelDefinition[], save: SaveData): void {
     this.hideAll();
     this.currentLevels = levels;
     this.currentSave = save;
-    this.mapActive = true;
 
     const existing = levels.find((l) => l.id === this.selectedLevelId);
     if (existing) {
@@ -1210,7 +1295,7 @@ export class MenuScreens {
 
     this.renderWorldMapShell();
     this.mapEl.classList.add('is-active');
-    this.startPadLoop();
+    this.enterMenuScreen('world_map', 0);
   }
 
   private renderWorldMapShell(): void {
@@ -1490,7 +1575,7 @@ export class MenuScreens {
           ${unlocked ? `▶ JUGAR ${escapeHtml(code)}` : '🔒 NIVEL BLOQUEADO'}
         </button>
         <p style="margin:8px 0 0; font-size:11px; text-align:center; color:rgba(255,232,204,0.68)">
-          ←/→ etapa • Q/E o LB/RB mundo • Enter/A jugar • Esc volver
+          ←/→ etapa • Q/E o LB/RB mundo • Y: Modo Libre • Enter/A jugar • B/Esc volver
         </p>
       </div>
     `;
@@ -1537,69 +1622,305 @@ export class MenuScreens {
     this.callbacks.onSelectLevel?.(lvl.id);
   }
 
-  private startPadLoop(): void {
-    this.stopPadLoop();
+  private formatGamepadName(raw: string): string {
+    if (!raw) return 'Mando Xbox';
+    const lower = raw.toLowerCase();
+    if (lower.includes('xbox')) return 'Mando Xbox';
+    if (lower.includes('dualsense') || lower.includes('dualshock') || lower.includes('playstation')) {
+      return 'Mando PlayStation';
+    }
+    const clean = raw.replace(/\s*\([^)]*\)\s*/g, '').trim();
+    return clean.length > 24 ? `${clean.slice(0, 22)}…` : clean || 'Mando';
+  }
+
+  private enterMenuScreen(
+    screen: Exclude<typeof this.activeScreen, 'none'>,
+    defaultFocusIdx = 0
+  ): void {
+    this.activeScreen = screen;
+    this.focusedIndex = defaultFocusIdx;
+    this.padNavCooldown = 0.18;
+    this.padTransitionGuard = 0.22;
+    this.snapshotPadButtons();
+    this.applyMenuFocus();
+    this.startMenuPadLoop();
+  }
+
+  private getActiveScreenEl(): HTMLDivElement | null {
+    switch (this.activeScreen) {
+      case 'title': return this.titleEl;
+      case 'world_map': return this.mapEl;
+      case 'pause': return this.pauseEl;
+      case 'controls': return this.controlsEl;
+      case 'level_complete': return this.completeEl;
+      case 'game_over': return this.gameOverEl;
+      case 'victory_finale': return this.victoryEl;
+      default: return null;
+    }
+  }
+
+  private getFocusableMenuItems(): HTMLElement[] {
+    if (this.activeScreen === 'title') {
+      return [
+        this.titleEl.querySelector<HTMLElement>('[data-act="play"]'),
+        this.titleEl.querySelector<HTMLElement>('[data-act="map"]'),
+        this.titleEl.querySelector<HTMLElement>('[data-act="controls"]'),
+      ].filter((el): el is HTMLElement => Boolean(el));
+    }
+    if (this.activeScreen === 'pause') {
+      return [
+        this.pauseEl.querySelector<HTMLElement>('[data-act="resume"]'),
+        this.pauseEl.querySelector<HTMLElement>('[data-act="restart-cp"]'),
+        this.pauseEl.querySelector<HTMLElement>('[data-act="restart-lvl"]'),
+        this.pauseEl.querySelector<HTMLElement>('[data-act="back-map"]'),
+        this.pauseEl.querySelector<HTMLElement>('[data-act="back-title"]'),
+        this.pauseEl.querySelector<HTMLInputElement>('[data-act="vol-music"]')?.closest<HTMLElement>('.kr-slider-row') ?? null,
+        this.pauseEl.querySelector<HTMLInputElement>('[data-act="vol-sfx"]')?.closest<HTMLElement>('.kr-slider-row') ?? null,
+        this.pauseEl.querySelector<HTMLElement>('[data-act="mute"]'),
+      ].filter((el): el is HTMLElement => Boolean(el));
+    }
+    if (
+      this.activeScreen === 'controls' ||
+      this.activeScreen === 'level_complete' ||
+      this.activeScreen === 'game_over' ||
+      this.activeScreen === 'victory_finale'
+    ) {
+      const el = this.getActiveScreenEl();
+      if (!el) return [];
+      return Array.from(el.querySelectorAll<HTMLElement>('button.kr-btn:not(:disabled)'));
+    }
+    return [];
+  }
+
+  private applyMenuFocus(): void {
+    const el = this.getActiveScreenEl();
+    if (!el) return;
+    el.querySelectorAll('.kr-pad-focus').forEach((n) => n.classList.remove('kr-pad-focus'));
+    if (this.activeScreen === 'world_map' || this.activeScreen === 'none') return;
+
+    const items = this.getFocusableMenuItems();
+    if (items.length === 0) return;
+    this.focusedIndex = Math.max(0, Math.min(items.length - 1, this.focusedIndex));
+    const target = items[this.focusedIndex];
+    target.classList.add('kr-pad-focus');
+    target.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  private moveMenuFocus(dir: -1 | 1): void {
+    const items = this.getFocusableMenuItems();
+    if (items.length === 0) return;
+    this.focusedIndex = (this.focusedIndex + dir + items.length) % items.length;
+    this.callbacks.onUiSelect?.();
+    this.applyMenuFocus();
+  }
+
+  private adjustFocusedSlider(delta: number): boolean {
+    if (this.activeScreen !== 'pause') return false;
+    const items = this.getFocusableMenuItems();
+    const target = items[this.focusedIndex];
+    if (!target || !target.classList.contains('kr-slider-row')) return false;
+    const input = target.querySelector<HTMLInputElement>('input[type="range"]');
+    if (!input) return false;
+    const nextVal = Math.max(0, Math.min(100, Number(input.value) + delta));
+    if (nextVal !== Number(input.value)) {
+      input.value = String(nextVal);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return true;
+  }
+
+  private activateFocusedItem(): void {
+    const items = this.getFocusableMenuItems();
+    const target = items[this.focusedIndex];
+    if (!target) return;
+    if (target.classList.contains('kr-slider-row')) {
+      this.adjustFocusedSlider(5);
+      return;
+    }
+    target.click();
+  }
+
+  private toggleUnlockAllFromPad(): void {
+    if (!this.currentSave || this.activeScreen !== 'world_map') return;
+    const next = !this.currentSave.unlockAll;
+    this.currentSave.unlockAll = next;
+    const checkbox = this.mapEl.querySelector<HTMLInputElement>('[data-act="unlock-all"]');
+    if (checkbox) checkbox.checked = next;
+    this.callbacks.onUiSelect?.();
+    this.callbacks.onToggleUnlockAll?.(next);
+    this.updateWorldMapContent();
+  }
+
+  private closeControlsModal(): void {
+    this.callbacks.onUiSelect?.();
+    if (this.returnToScreen === 'title' && this.currentSave) {
+      this.showTitle(this.currentSave);
+    } else {
+      this.hideAll();
+    }
+  }
+
+  private snapshotPadButtons(): void {
+    this.prevPadButtons = {};
+    try {
+      const pads = navigator.getGamepads?.() ?? [];
+      const pad = pads.find((p) => p && p.connected);
+      if (!pad) return;
+      const btn = (i: number) => Boolean(pad.buttons[i]?.pressed || (pad.buttons[i]?.value ?? 0) > 0.5);
+      this.prevPadButtons = {
+        a: btn(0),
+        b: btn(1),
+        x: btn(2),
+        y: btn(3),
+        lb: btn(4),
+        rb: btn(5),
+        start: btn(9),
+        dup: btn(12),
+        ddown: btn(13),
+        dleft: btn(14),
+        dright: btn(15),
+      };
+    } catch {
+      // Ignore Gamepad API restrictions
+    }
+  }
+
+  private startMenuPadLoop(): void {
+    this.stopMenuPadLoop();
+    const token = ++this.padLoopToken;
     let lastTs = performance.now();
     const tick = (ts: number) => {
-      if (!this.mapActive) return;
+      if (this.padLoopToken !== token || this.activeScreen === 'none') return;
       const dt = Math.min(0.1, (ts - lastTs) / 1000);
       lastTs = ts;
       this.padNavCooldown = Math.max(0, this.padNavCooldown - dt);
+      this.padTransitionGuard = Math.max(0, this.padTransitionGuard - dt);
 
       try {
         const pads = navigator.getGamepads?.() ?? [];
         const pad = pads.find((p) => p && p.connected);
+
+        // Live Xbox controller status pill update on Title Screen
+        if (Boolean(pad) !== this.gamepadConnected) {
+          this.setGamepadStatus(Boolean(pad), pad ? this.formatGamepadName(pad.id) : '');
+        }
+
         if (pad) {
-          const btn = (i: number) => Boolean(pad.buttons[i]?.pressed);
+          const btn = (i: number) =>
+            Boolean(pad.buttons[i]?.pressed || (pad.buttons[i]?.value ?? 0) > 0.5);
           const edge = (key: string, pressed: boolean) => {
             const was = Boolean(this.prevPadButtons[key]);
             this.prevPadButtons[key] = pressed;
             return pressed && !was;
           };
 
-          if (edge('lb', btn(4))) this.switchWorld(-1);
-          if (edge('rb', btn(5))) this.switchWorld(1);
-          if (edge('dleft', btn(14))) this.moveStageSelection(-1);
-          if (edge('dright', btn(15))) this.moveStageSelection(1);
-          if (edge('dup', btn(12))) this.switchWorld(-1);
-          if (edge('ddown', btn(13))) this.switchWorld(1);
+          const aEdge = edge('a', btn(0));
+          const bEdge = edge('b', btn(1));
+          const xEdge = edge('x', btn(2));
+          const yEdge = edge('y', btn(3));
+          const lbEdge = edge('lb', btn(4));
+          const rbEdge = edge('rb', btn(5));
+          const startEdge = edge('start', btn(9));
+          const dupEdge = edge('dup', btn(12));
+          const ddownEdge = edge('ddown', btn(13));
+          const dleftEdge = edge('dleft', btn(14));
+          const drightEdge = edge('dright', btn(15));
 
-          const ax = pad.axes[0] ?? 0;
-          const ay = pad.axes[1] ?? 0;
-          if (this.padNavCooldown <= 0) {
-            if (ax > 0.65) {
-              this.moveStageSelection(1);
-              this.padNavCooldown = 0.24;
-            } else if (ax < -0.65) {
-              this.moveStageSelection(-1);
-              this.padNavCooldown = 0.24;
-            } else if (ay > 0.72) {
-              this.switchWorld(1);
-              this.padNavCooldown = 0.28;
-            } else if (ay < -0.72) {
-              this.switchWorld(-1);
-              this.padNavCooldown = 0.28;
+          if (this.padTransitionGuard <= 0) {
+            const ax = pad.axes[0] ?? 0;
+            const ay = pad.axes[1] ?? 0;
+
+            let moveUp = dupEdge;
+            let moveDown = ddownEdge;
+            let moveLeft = dleftEdge;
+            let moveRight = drightEdge;
+
+            if (this.padNavCooldown <= 0) {
+              if (ay < -0.62) {
+                moveUp = true;
+                this.padNavCooldown = 0.22;
+              } else if (ay > 0.62) {
+                moveDown = true;
+                this.padNavCooldown = 0.22;
+              } else if (ax < -0.62) {
+                moveLeft = true;
+                this.padNavCooldown = 0.22;
+              } else if (ax > 0.62) {
+                moveRight = true;
+                this.padNavCooldown = 0.22;
+              }
             }
-          }
 
-          if (edge('a', btn(0))) this.tryLaunchSelectedLevel();
-          if (edge('b', btn(1))) {
-            this.callbacks.onUiSelect?.();
-            this.callbacks.onBackToTitle?.();
-            if (this.currentSave) this.showTitle(this.currentSave);
-            return;
+            if (this.activeScreen === 'world_map') {
+              if (lbEdge || moveUp) this.switchWorld(-1);
+              if (rbEdge || moveDown) this.switchWorld(1);
+              if (moveLeft) this.moveStageSelection(-1);
+              if (moveRight) this.moveStageSelection(1);
+              if (yEdge) this.toggleUnlockAllFromPad();
+              if (aEdge || startEdge) {
+                this.tryLaunchSelectedLevel();
+              } else if (bEdge) {
+                this.callbacks.onUiSelect?.();
+                this.callbacks.onBackToTitle?.();
+                if (this.currentSave) this.showTitle(this.currentSave);
+              }
+            } else if (this.activeScreen === 'title') {
+              if (moveUp) this.moveMenuFocus(-1);
+              if (moveDown) this.moveMenuFocus(1);
+              if (xEdge) {
+                const muteBtn = this.titleEl.querySelector<HTMLElement>('[data-act="mute"]');
+                muteBtn?.click();
+              } else if (aEdge || startEdge) {
+                this.activateFocusedItem();
+              }
+            } else if (this.activeScreen === 'pause') {
+              if (moveUp) this.moveMenuFocus(-1);
+              if (moveDown) this.moveMenuFocus(1);
+              if (moveLeft) this.adjustFocusedSlider(-5);
+              if (moveRight) this.adjustFocusedSlider(5);
+              if (aEdge) {
+                this.activateFocusedItem();
+              } else if (bEdge || startEdge) {
+                this.callbacks.onUiSelect?.();
+                this.callbacks.onResume?.();
+              }
+            } else if (this.activeScreen === 'controls') {
+              if (aEdge || bEdge || startEdge) {
+                this.closeControlsModal();
+              }
+            } else if (
+              this.activeScreen === 'level_complete' ||
+              this.activeScreen === 'game_over' ||
+              this.activeScreen === 'victory_finale'
+            ) {
+              if (moveUp || moveLeft) this.moveMenuFocus(-1);
+              if (moveDown || moveRight) this.moveMenuFocus(1);
+              if (aEdge || startEdge) {
+                this.activateFocusedItem();
+              } else if (bEdge) {
+                this.callbacks.onUiSelect?.();
+                if (this.activeScreen === 'victory_finale') {
+                  this.callbacks.onBackToTitle?.();
+                } else {
+                  this.callbacks.onOpenWorldMap?.();
+                }
+              }
+            }
           }
         }
       } catch {
         // Ignore Gamepad API restrictions
       }
 
-      this.padRafId = requestAnimationFrame(tick);
+      if (this.padLoopToken === token && (this.activeScreen as string) !== 'none') {
+        this.padRafId = requestAnimationFrame(tick);
+      }
     };
     this.padRafId = requestAnimationFrame(tick);
   }
 
-  private stopPadLoop(): void {
+  private stopMenuPadLoop(): void {
+    this.padLoopToken++;
     if (this.padRafId !== null) {
       cancelAnimationFrame(this.padRafId);
       this.padRafId = null;
@@ -1684,10 +2005,14 @@ export class MenuScreens {
       save.muted = !save.muted;
       this.callbacks.onVolumeChange?.(save.musicVolume, save.sfxVolume, save.muted);
       this.callbacks.onUiSelect?.();
+      const prevIdx = this.focusedIndex;
       this.showPause(save, inputMode);
+      this.focusedIndex = prevIdx;
+      this.applyMenuFocus();
     });
 
     this.pauseEl.classList.add('is-active');
+    this.enterMenuScreen('pause', 0);
   }
 
   public showControlsModal(): void {
@@ -1703,14 +2028,10 @@ export class MenuScreens {
       </div>
     `;
     this.controlsEl.querySelector('[data-act="close"]')?.addEventListener('click', () => {
-      this.callbacks.onUiSelect?.();
-      if (this.returnToScreen === 'title' && this.currentSave) {
-        this.showTitle(this.currentSave);
-      } else {
-        this.hideAll();
-      }
+      this.closeControlsModal();
     });
     this.controlsEl.classList.add('is-active');
+    this.enterMenuScreen('controls', 0);
   }
 
   public showLevelComplete(result: LevelCompleteResult): void {
@@ -1771,6 +2092,7 @@ export class MenuScreens {
     });
 
     this.completeEl.classList.add('is-active');
+    this.enterMenuScreen('level_complete', 0);
   }
 
   public showGameOver(): void {
@@ -1799,6 +2121,7 @@ export class MenuScreens {
       this.callbacks.onBackToMap?.();
     });
     this.gameOverEl.classList.add('is-active');
+    this.enterMenuScreen('game_over', 0);
   }
 
   public showVictoryFinale(save: SaveData): void {
@@ -1848,10 +2171,12 @@ export class MenuScreens {
       this.callbacks.onBackToTitle?.();
     });
     this.victoryEl.classList.add('is-active');
+    this.enterMenuScreen('victory_finale', 0);
   }
 
   public dispose(): void {
-    this.stopPadLoop();
+    this.activeScreen = 'none';
+    this.stopMenuPadLoop();
     window.removeEventListener('keydown', this.onKeyDown);
     this.root.remove();
   }
