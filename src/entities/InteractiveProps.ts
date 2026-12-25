@@ -35,12 +35,9 @@ interface PlatformRuntime {
   prevCenter: THREE.Vector3;
   phase: number;
   solid: boolean;
-  // Crumbling
   crumbleState: 'idle' | 'shaking' | 'fallen';
   crumbleTimer: number;
-  // Bouncy mushroom
   bounceSquash: number;
-  // Conveyor texture clone for UV scroll
   conveyorTex?: THREE.Texture;
 }
 
@@ -49,12 +46,13 @@ interface BarrelRuntime {
   group: THREE.Group;
   cannonMesh: THREE.Group;
   currentDir: THREE.Vector3;
-  baseYaw: number;
+  baseAngleZ: number;
   phase: number;
   occupied: boolean;
   autoFireTimer: number;
   cooldown: number;
   recoil: number;
+  arrowMesh: THREE.Mesh;
 }
 
 interface HazardRuntime {
@@ -62,6 +60,9 @@ interface HazardRuntime {
   group: THREE.Group;
   balls?: THREE.Mesh[];
   column?: THREE.Mesh;
+  sawDisc?: THREE.Group;
+  pendulumPivot?: THREE.Group;
+  sawPos: THREE.Vector3;
   active: boolean;
   phase: number;
 }
@@ -111,7 +112,6 @@ export class InteractiveProps {
   private kiraLetters: [boolean, boolean, boolean, boolean] = [false, false, false, false];
   private starCrystals: [boolean, boolean, boolean] = [false, false, false];
   private activeBarrel: BarrelRuntime | null = null;
-  private lastGroundedPlatformId: string | null = null;
   private disposed = false;
 
   constructor(
@@ -159,52 +159,148 @@ export class InteractiveProps {
     return m;
   }
 
-  private getBiomeSurface(): { topTex: THREE.Texture | null; sideTex: THREE.Texture | null; topColor: number; sideColor: number } {
-    if (!this.textures) {
-      switch (this.level.biome) {
-        case 'amber_forest':
-          return { topTex: null, sideTex: null, topColor: 0x7cb342, sideColor: 0x8d5a34 };
-        case 'cascade_ruins':
-          return { topTex: null, sideTex: null, topColor: 0x4aa374, sideColor: 0x6e7885 };
-        case 'twilight_shrine':
-          return { topTex: null, sideTex: null, topColor: 0x4e3b7a, sideColor: 0x2c2248 };
-        case 'volcanic_foundry':
-          return { topTex: null, sideTex: null, topColor: 0x3b2c30, sideColor: 0x20181d };
-        case 'starlight_citadel':
-          return { topTex: null, sideTex: null, topColor: 0xe8e4ff, sideColor: 0xc5c0eb };
-      }
-    }
+  private getBiomeSurface(): {
+    topTex: THREE.Texture | null;
+    sideTex: THREE.Texture | null;
+    bridgeTex: THREE.Texture | null;
+    bumpTex: THREE.Texture | null;
+    topColor: number;
+    sideColor: number;
+    accentColor: number;
+    accentEmissive: number;
+  } {
+    const t = this.textures;
     switch (this.level.biome) {
       case 'amber_forest':
-        return { topTex: this.textures.grassAmber, sideTex: this.textures.woodGrain, topColor: 0xffffff, sideColor: 0xffffff };
+        return {
+          topTex: t?.grassAmber ?? null,
+          sideTex: t?.rockAmber ?? null,
+          bridgeTex: t?.woodGrain ?? null,
+          bumpTex: t?.rockBump ?? null,
+          topColor: t ? 0xffffff : 0x6da13e,
+          sideColor: t ? 0xffffff : 0x5a3c2b,
+          accentColor: 0xffd070,
+          accentEmissive: 0xff9424,
+        };
       case 'cascade_ruins':
-        return { topTex: this.textures.grassMoss, sideTex: this.textures.stoneMasonry, topColor: 0xffffff, sideColor: 0xffffff };
+        return {
+          topTex: t?.grassMoss ?? null,
+          sideTex: t?.stoneMasonry ?? null,
+          bridgeTex: t?.stoneMasonry ?? null,
+          bumpTex: t?.stoneBump ?? null,
+          topColor: t ? 0xffffff : 0x378765,
+          sideColor: t ? 0xffffff : 0x5c6e73,
+          accentColor: 0x62f5ff,
+          accentEmissive: 0x00bcd4,
+        };
       case 'twilight_shrine':
-        return { topTex: this.textures.twilightRunes, sideTex: this.textures.twilightRunes, topColor: 0xffffff, sideColor: 0xccc2ee };
+        return {
+          topTex: t?.twilightRunes ?? null,
+          sideTex: t?.cedarLacquer ?? null,
+          bridgeTex: t?.cedarLacquer ?? null,
+          bumpTex: t?.woodBump ?? null,
+          topColor: t ? 0xffffff : 0x3e2a63,
+          sideColor: t ? 0xffffff : 0x2e1222,
+          accentColor: 0xff70d9,
+          accentEmissive: 0xd938b8,
+        };
       case 'volcanic_foundry':
-        return { topTex: this.textures.obsidianMagma, sideTex: this.textures.obsidianMagma, topColor: 0xffffff, sideColor: 0xffffff };
+        return {
+          topTex: t?.ironRivets ?? null,
+          sideTex: t?.obsidianMagma ?? null,
+          bridgeTex: t?.ironRivets ?? null,
+          bumpTex: t?.rockBump ?? null,
+          topColor: t ? 0xffffff : 0x3a3940,
+          sideColor: t ? 0xffffff : 0x241418,
+          accentColor: 0xff7a29,
+          accentEmissive: 0xff4500,
+        };
       case 'starlight_citadel':
-        return { topTex: this.textures.celestialGold, sideTex: this.textures.celestialGold, topColor: 0xffffff, sideColor: 0xffffff };
+        return {
+          topTex: t?.celestialGold ?? null,
+          sideTex: t?.celestialGold ?? null,
+          bridgeTex: t?.celestialGold ?? null,
+          bumpTex: null,
+          topColor: t ? 0xffffff : 0xe8e4ff,
+          sideColor: t ? 0xd9d4f7 : 0xc5c0eb,
+          accentColor: 0xffde70,
+          accentEmissive: 0xffb300,
+        };
     }
+  }
+
+  private cloneRepeatTex(tex: THREE.Texture | null, rx: number, ry: number): THREE.Texture | null {
+    if (!tex) return null;
+    const c = tex.clone();
+    c.wrapS = THREE.RepeatWrapping;
+    c.wrapT = THREE.RepeatWrapping;
+    c.repeat.set(Math.max(1, rx), Math.max(1, ry));
+    c.needsUpdate = true;
+    this.ownedTextures.push(c);
+    return c;
   }
 
   private buildPlatform(def: PlatformDef): void {
     const root = new THREE.Group();
-    root.position.set(def.pos.x, def.pos.y, def.pos.z);
+    root.position.set(def.pos.x, def.pos.y, 0);
 
     let mainMat: THREE.MeshStandardMaterial;
     let wireframe: THREE.LineSegments | undefined;
     let conveyorTex: THREE.Texture | undefined;
 
-    if (def.kind === 'bouncy') {
-      // Stylized glowing mushroom pad
-      const capGeo = this.trackGeo(new THREE.CylinderGeometry(def.size.x * 0.55, def.size.x * 0.44, def.size.y * 0.65, 20));
+    if (def.kind === 'one_way') {
+      // Sleek distinct thin jump-through bridge deck with bright glowing underside rim!
+      const biome = this.getBiomeSurface();
+      const deckH = Math.max(0.32, Math.min(0.42, def.size.y));
+      const deckGeo = this.trackGeo(new THREE.BoxGeometry(def.size.x, deckH, def.size.z));
+      const bTex = this.cloneRepeatTex(biome.bridgeTex, def.size.x / 3.2, 1);
+      const deckParams: THREE.MeshStandardMaterialParameters = {
+        color: biome.topColor,
+        roughness: 0.45,
+        metalness: this.level.biome === 'volcanic_foundry' ? 0.6 : 0.15,
+      };
+      if (bTex) deckParams.map = bTex;
+      mainMat = this.trackMat(new THREE.MeshStandardMaterial(deckParams));
+      const deck = new THREE.Mesh(deckGeo, mainMat);
+      deck.position.y = def.size.y * 0.5 - deckH * 0.5;
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      root.add(deck);
+
+      // Glowing underside rim signals "you can jump UP through this platform!"
+      const rimGeo = this.trackGeo(new THREE.BoxGeometry(def.size.x + 0.08, 0.1, def.size.z + 0.08));
+      const rimMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: biome.accentColor,
+          emissive: biome.accentEmissive,
+          emissiveIntensity: 1.25,
+          roughness: 0.2,
+        })
+      );
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      rim.position.y = def.size.y * 0.5 - deckH - 0.03;
+      root.add(rim);
+
+      // Small endcap brackets
+      const capGeo = this.trackGeo(new THREE.BoxGeometry(0.28, deckH + 0.18, def.size.z + 0.14));
+      const capMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x262028, roughness: 0.4, metalness: 0.65 })
+      );
+      for (const sx of [-1, 1]) {
+        const cap = new THREE.Mesh(capGeo, capMat);
+        cap.position.set(sx * (def.size.x * 0.5 - 0.08), def.size.y * 0.5 - deckH * 0.5, 0);
+        root.add(cap);
+      }
+    } else if (def.kind === 'bouncy') {
+      const capGeo = this.trackGeo(
+        new THREE.CylinderGeometry(def.size.x * 0.55, def.size.x * 0.44, def.size.y * 0.65, 22)
+      );
       mainMat = this.trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xff5a36,
-          emissive: 0x99260a,
-          emissiveIntensity: 0.35,
-          roughness: 0.32,
+          emissive: 0xcc2f0c,
+          emissiveIntensity: 0.55,
+          roughness: 0.28,
         })
       );
       const cap = new THREE.Mesh(capGeo, mainMat);
@@ -213,37 +309,39 @@ export class InteractiveProps {
       cap.receiveShadow = true;
       root.add(cap);
 
-      const spotGeo = this.trackGeo(new THREE.CylinderGeometry(def.size.x * 0.22, def.size.x * 0.24, 0.08, 14));
+      const spotGeo = this.trackGeo(new THREE.CylinderGeometry(def.size.x * 0.24, def.size.x * 0.26, 0.08, 16));
       const spotMat = this.trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xfff3d1,
           emissive: 0xffc857,
-          emissiveIntensity: 0.45,
-          roughness: 0.3,
+          emissiveIntensity: 0.9,
+          roughness: 0.26,
         })
       );
       const spot = new THREE.Mesh(spotGeo, spotMat);
       spot.position.y = def.size.y * 0.5;
       root.add(spot);
 
-      const stemGeo = this.trackGeo(new THREE.CylinderGeometry(def.size.x * 0.24, def.size.x * 0.3, def.size.y * 0.75, 14));
+      const stemGeo = this.trackGeo(
+        new THREE.CylinderGeometry(def.size.x * 0.24, def.size.x * 0.32, def.size.y * 0.78, 16)
+      );
       const stemMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf4e3c8, roughness: 0.75 }));
       const stem = new THREE.Mesh(stemGeo, stemMat);
-      stem.position.y = -def.size.y * 0.22;
+      stem.position.y = -def.size.y * 0.24;
       root.add(stem);
     } else if (def.kind === 'phase_magenta' || def.kind === 'phase_cyan') {
       const isMagenta = def.kind === 'phase_magenta';
-      const color = isMagenta ? 0xff47d1 : 0x26f3ff;
+      const color = isMagenta ? 0xff40d4 : 0x1bf2ff;
       const geo = this.trackGeo(new THREE.BoxGeometry(def.size.x, def.size.y, def.size.z));
       mainMat = this.trackMat(
         new THREE.MeshStandardMaterial({
           color,
           emissive: color,
-          emissiveIntensity: 0.55,
-          roughness: 0.22,
-          metalness: 0.2,
+          emissiveIntensity: 1.15,
+          roughness: 0.18,
+          metalness: 0.25,
           transparent: true,
-          opacity: 0.95,
+          opacity: 0.94,
         })
       );
       const mesh = new THREE.Mesh(geo, mainMat);
@@ -253,20 +351,22 @@ export class InteractiveProps {
 
       const edges = this.trackGeo(new THREE.EdgesGeometry(geo));
       const lineMat = this.trackMat(
-        new THREE.LineBasicMaterial({ color: isMagenta ? 0xffb3ec : 0xb3fbff, transparent: true, opacity: 0.95 })
+        new THREE.LineBasicMaterial({ color: isMagenta ? 0xffc4f2 : 0xc4fbff, transparent: true, opacity: 1 })
       );
       wireframe = new THREE.LineSegments(edges, lineMat);
       root.add(wireframe);
     } else if (def.kind === 'wall_jump') {
       const geo = this.trackGeo(new THREE.BoxGeometry(def.size.x, def.size.y, def.size.z));
-      mainMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          map: this.textures?.wallJump ?? undefined,
-          color: this.textures ? 0xffffff : 0x3b4a5e,
-          roughness: 0.6,
-          metalness: 0.15,
-        })
-      );
+      const wTex = this.cloneRepeatTex(this.textures?.wallJump ?? null, 1, def.size.y / 3.5);
+      const wallParams: THREE.MeshStandardMaterialParameters = {
+        color: this.textures ? 0xffffff : 0x3b4a5e,
+        emissive: 0x3a2610,
+        emissiveIntensity: 0.18,
+        roughness: 0.55,
+        metalness: 0.22,
+      };
+      if (wTex) wallParams.map = wTex;
+      mainMat = this.trackMat(new THREE.MeshStandardMaterial(wallParams));
       const mesh = new THREE.Mesh(geo, mainMat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -277,85 +377,132 @@ export class InteractiveProps {
         conveyorTex = this.textures.conveyor.clone();
         conveyorTex.wrapS = THREE.RepeatWrapping;
         conveyorTex.wrapT = THREE.RepeatWrapping;
+        conveyorTex.repeat.set(Math.max(1, def.size.x / 3.2), 1);
         conveyorTex.needsUpdate = true;
         this.ownedTextures.push(conveyorTex);
       }
-      mainMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          map: conveyorTex ?? undefined,
-          color: conveyorTex ? 0xffffff : 0x30343f,
-          roughness: 0.55,
-          metalness: 0.4,
-        })
-      );
-      const mesh = new THREE.Mesh(geo, mainMat);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      root.add(mesh);
-    } else if (def.kind === 'crumbling') {
-      const geo = this.trackGeo(new THREE.BoxGeometry(def.size.x, def.size.y, def.size.z));
-      mainMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          map: this.textures?.stoneMasonry ?? undefined,
-          color: 0xd4a373,
-          emissive: 0x3b2210,
-          emissiveIntensity: 0.15,
-          roughness: 0.85,
-        })
-      );
+      const convParams: THREE.MeshStandardMaterialParameters = {
+        color: conveyorTex ? 0xffffff : 0x30343f,
+        emissive: 0x382000,
+        emissiveIntensity: 0.22,
+        roughness: 0.45,
+        metalness: 0.55,
+      };
+      if (conveyorTex) convParams.map = conveyorTex;
+      mainMat = this.trackMat(new THREE.MeshStandardMaterial(convParams));
       const mesh = new THREE.Mesh(geo, mainMat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       root.add(mesh);
 
-      const trimGeo = this.trackGeo(new THREE.BoxGeometry(def.size.x + 0.08, 0.12, def.size.z + 0.08));
-      const trimMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xffb74d, roughness: 0.6 }));
+      // Steel roller drums at both ends
+      const rollerGeo = this.trackGeo(new THREE.CylinderGeometry(def.size.y * 0.48, def.size.y * 0.48, def.size.z + 0.12, 14));
+      rollerGeo.rotateX(Math.PI * 0.5);
+      const rollerMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.35, metalness: 0.72 })
+      );
+      for (const sx of [-1, 1]) {
+        const roller = new THREE.Mesh(rollerGeo, rollerMat);
+        roller.position.set(sx * def.size.x * 0.5, 0, 0);
+        root.add(roller);
+      }
+    } else if (def.kind === 'crumbling') {
+      const geo = this.trackGeo(new THREE.BoxGeometry(def.size.x, def.size.y, def.size.z));
+      const crumbleParams: THREE.MeshStandardMaterialParameters = {
+        color: 0xd4a373,
+        emissive: 0x6b2f08,
+        emissiveIntensity: 0.24,
+        roughness: 0.82,
+      };
+      if (this.textures?.stoneMasonry) crumbleParams.map = this.textures.stoneMasonry;
+      mainMat = this.trackMat(new THREE.MeshStandardMaterial(crumbleParams));
+      const mesh = new THREE.Mesh(geo, mainMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+
+      const trimGeo = this.trackGeo(new THREE.BoxGeometry(def.size.x + 0.1, 0.14, def.size.z + 0.1));
+      const trimMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffc857,
+          emissive: 0xff8c1a,
+          emissiveIntensity: 0.65,
+          roughness: 0.4,
+        })
+      );
       const trim = new THREE.Mesh(trimGeo, trimMat);
       trim.position.y = def.size.y * 0.5 - 0.04;
       root.add(trim);
     } else {
-      // solid or moving platform with crisp biome surface + trim cap
+      // Sculpted 3D Solid / Moving Platform: beveled overhanging top cap + richly textured cliff/masonry body!
       const biome = this.getBiomeSurface();
+      const sideTex = this.cloneRepeatTex(biome.sideTex, def.size.x / 4.2, Math.max(1, def.size.y / 3.2));
+      const topTex = this.cloneRepeatTex(biome.topTex, def.size.x / 3.8, 1);
       const bodyGeo = this.trackGeo(new THREE.BoxGeometry(def.size.x, def.size.y, def.size.z));
-      mainMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          map: biome.sideTex ?? undefined,
-          color: biome.sideColor,
-          roughness: 0.72,
-          metalness: this.level.biome === 'starlight_citadel' ? 0.15 : 0.05,
-        })
-      );
+      const bodyParams: THREE.MeshStandardMaterialParameters = {
+        color: biome.sideColor,
+        roughness: this.level.biome === 'starlight_citadel' ? 0.34 : 0.72,
+        metalness:
+          this.level.biome === 'volcanic_foundry'
+            ? 0.38
+            : this.level.biome === 'starlight_citadel'
+              ? 0.25
+              : 0.05,
+      };
+      if (sideTex) bodyParams.map = sideTex;
+      if (biome.bumpTex) {
+        bodyParams.bumpMap = biome.bumpTex;
+        bodyParams.bumpScale = 0.12;
+      }
+      mainMat = this.trackMat(new THREE.MeshStandardMaterial(bodyParams));
       const body = new THREE.Mesh(bodyGeo, mainMat);
       body.castShadow = true;
       body.receiveShadow = true;
       root.add(body);
 
-      const capH = Math.min(0.28, def.size.y * 0.35);
-      const capGeo = this.trackGeo(new THREE.BoxGeometry(def.size.x + 0.12, capH, def.size.z + 0.12));
-      const capMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          map: biome.topTex ?? undefined,
-          color: biome.topColor,
-          roughness: 0.65,
-        })
-      );
+      const capH = Math.min(0.36, def.size.y * 0.36);
+      const capGeo = this.trackGeo(new THREE.BoxGeometry(def.size.x + 0.16, capH, def.size.z + 0.16));
+      const capParams: THREE.MeshStandardMaterialParameters = {
+        color: biome.topColor,
+        roughness: this.level.biome === 'starlight_citadel' ? 0.28 : 0.58,
+        metalness: this.level.biome === 'starlight_citadel' ? 0.32 : 0.05,
+      };
+      if (topTex) capParams.map = topTex;
+      const capMat = this.trackMat(new THREE.MeshStandardMaterial(capParams));
       const cap = new THREE.Mesh(capGeo, capMat);
-      cap.position.y = def.size.y * 0.5 - capH * 0.45;
+      cap.position.y = def.size.y * 0.5 - capH * 0.35;
+      cap.castShadow = true;
       cap.receiveShadow = true;
       root.add(cap);
 
-      if (def.kind === 'moving') {
-        const ringGeo = this.trackGeo(new THREE.BoxGeometry(def.size.x * 0.72, 0.14, def.size.z * 0.72));
-        const ringMat = this.trackMat(
+      // Subtle glowing trim strip under overhang on moving/twilight/volcanic/starlight platforms
+      if (def.kind === 'moving' || this.level.biome === 'twilight_shrine' || this.level.biome === 'starlight_citadel') {
+        const trimGeo = this.trackGeo(new THREE.BoxGeometry(def.size.x + 0.08, 0.09, def.size.z + 0.08));
+        const trimMat = this.trackMat(
           new THREE.MeshStandardMaterial({
-            color: 0xffd54f,
-            emissive: 0xff9800,
-            emissiveIntensity: 0.65,
-            roughness: 0.3,
+            color: def.kind === 'moving' ? 0xffd76a : biome.accentColor,
+            emissive: def.kind === 'moving' ? 0xff9800 : biome.accentEmissive,
+            emissiveIntensity: def.kind === 'moving' ? 1.15 : 0.65,
+            roughness: 0.25,
           })
         );
-        const under = new THREE.Mesh(ringGeo, ringMat);
-        under.position.y = -def.size.y * 0.5 - 0.05;
+        const trim = new THREE.Mesh(trimGeo, trimMat);
+        trim.position.y = def.size.y * 0.5 - capH * 0.85;
+        root.add(trim);
+      }
+
+      if (def.kind === 'moving') {
+        const underGeo = this.trackGeo(new THREE.BoxGeometry(def.size.x * 0.68, 0.16, def.size.z * 0.68));
+        const underMat = this.trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xffe070,
+            emissive: 0xffa000,
+            emissiveIntensity: 1.25,
+            roughness: 0.25,
+          })
+        );
+        const under = new THREE.Mesh(underGeo, underMat);
+        under.position.y = -def.size.y * 0.5 - 0.06;
         root.add(under);
       }
     }
@@ -366,8 +513,8 @@ export class InteractiveProps {
       mesh: root,
       material: mainMat,
       wireframe,
-      center: new THREE.Vector3(def.pos.x, def.pos.y, def.pos.z),
-      prevCenter: new THREE.Vector3(def.pos.x, def.pos.y, def.pos.z),
+      center: new THREE.Vector3(def.pos.x, def.pos.y, 0),
+      prevCenter: new THREE.Vector3(def.pos.x, def.pos.y, 0),
       phase: 0,
       solid: true,
       crumbleState: 'idle',
@@ -379,54 +526,58 @@ export class InteractiveProps {
 
   private buildBarrel(def: BarrelDef): void {
     const root = new THREE.Group();
-    root.position.set(def.pos.x, def.pos.y, def.pos.z);
+    root.position.set(def.pos.x, def.pos.y, 0);
 
     const cannonGroup = new THREE.Group();
-    const bodyGeo = this.trackGeo(new THREE.CylinderGeometry(0.92, 0.85, 1.85, 18));
-    bodyGeo.rotateX(Math.PI * 0.5);
-    const bodyMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        map: this.textures?.barrelWood ?? undefined,
-        color: this.textures ? 0xffffff : 0x9c5a2d,
-        roughness: 0.62,
-        metalness: 0.1,
-      })
-    );
+    // Cylinder aligned along +Y locally so rotating around Z aims cleanly in the 2.5D XY plane!
+    const bodyGeo = this.trackGeo(new THREE.CylinderGeometry(0.92, 0.86, 1.85, 20));
+    const barrelParams: THREE.MeshStandardMaterialParameters = {
+      color: this.textures ? 0xffffff : 0x9c5a2d,
+      roughness: 0.58,
+      metalness: 0.15,
+    };
+    if (this.textures?.barrelWood) barrelParams.map = this.textures.barrelWood;
+    const bodyMat = this.trackMat(new THREE.MeshStandardMaterial(barrelParams));
     const body = new THREE.Mesh(bodyGeo, bodyMat);
     body.castShadow = true;
     cannonGroup.add(body);
 
-    // Front glowing golden rim + aim arrow
-    const rimGeo = this.trackGeo(new THREE.TorusGeometry(0.9, 0.08, 8, 22));
+    const rimColor = def.autoFire ? 0xffeb3b : 0x53f3ff;
+    const rimEmissive = def.autoFire ? 0xff9800 : 0x00d8ff;
+    const rimGeo = this.trackGeo(new THREE.TorusGeometry(0.92, 0.085, 8, 24));
+    rimGeo.rotateX(Math.PI * 0.5);
     const rimMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: def.autoFire ? 0xffeb3b : 0x53f3ff,
-        emissive: def.autoFire ? 0xff9800 : 0x00bcd4,
-        emissiveIntensity: 0.85,
-        roughness: 0.25,
+        color: rimColor,
+        emissive: rimEmissive,
+        emissiveIntensity: 1.35,
+        roughness: 0.22,
       })
     );
-    const rimFront = new THREE.Mesh(rimGeo, rimMat);
-    rimFront.position.z = 0.88;
-    const rimBack = new THREE.Mesh(rimGeo, rimMat);
-    rimBack.position.z = -0.88;
-    cannonGroup.add(rimFront, rimBack);
+    const rimTop = new THREE.Mesh(rimGeo, rimMat);
+    rimTop.position.y = 0.88;
+    const rimBot = new THREE.Mesh(rimGeo, rimMat);
+    rimBot.position.y = -0.88;
+    cannonGroup.add(rimTop, rimBot);
 
-    const arrowGeo = this.trackGeo(new THREE.ConeGeometry(0.42, 0.72, 12));
-    arrowGeo.rotateX(Math.PI * 0.5);
+    const arrowGeo = this.trackGeo(new THREE.ConeGeometry(0.46, 0.82, 12));
     const arrowMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: def.autoFire ? 0xffe57f : 0x9df7ff,
-        emissive: def.autoFire ? 0xffb300 : 0x26c6da,
-        emissiveIntensity: 1.0,
+        emissive: def.autoFire ? 0xffb300 : 0x26e5ff,
+        emissiveIntensity: 1.55,
       })
     );
     const arrow = new THREE.Mesh(arrowGeo, arrowMat);
-    arrow.position.z = 1.38;
+    arrow.position.y = 1.48;
     cannonGroup.add(arrow);
 
-    const dir = new THREE.Vector3(def.targetDir.x, def.targetDir.y, def.targetDir.z).normalize();
-    cannonGroup.lookAt(dir.clone().multiplyScalar(5));
+    // Compute strict 2D XY direction angle relative to +Y
+    const dir = new THREE.Vector3(def.targetDir.x, def.targetDir.y, 0);
+    if (dir.lengthSq() < 0.0001) dir.set(1, 0.5, 0);
+    dir.normalize();
+    const angleZ = -Math.atan2(dir.x, dir.y);
+    cannonGroup.rotation.z = angleZ;
 
     root.add(cannonGroup);
     this.group.add(root);
@@ -436,22 +587,149 @@ export class InteractiveProps {
       group: root,
       cannonMesh: cannonGroup,
       currentDir: dir,
-      baseYaw: Math.atan2(dir.x, dir.z),
+      baseAngleZ: angleZ,
       phase: 0,
       occupied: false,
       autoFireTimer: 0,
       cooldown: 0,
       recoil: 0,
+      arrowMesh: arrow,
     });
   }
 
   private buildHazard(def: HazardDef): void {
     const root = new THREE.Group();
-    root.position.set(def.pos.x, def.pos.y, def.pos.z);
+    root.position.set(def.pos.x, def.pos.y, 0);
 
-    if (def.kind === 'fire_bar') {
+    if (def.kind === 'saw_blade') {
+      const radius = def.radius ?? 1.35;
+      const sawDisc = new THREE.Group();
+
+      // Main gleaming serrated disc facing camera (+Z)
+      const discGeo = this.trackGeo(new THREE.CylinderGeometry(radius * 0.92, radius * 0.92, 0.16, 28));
+      discGeo.rotateX(Math.PI * 0.5);
+      const discParams: THREE.MeshStandardMaterialParameters = {
+        color: this.textures ? 0xffffff : 0xcbd5e1,
+        roughness: 0.24,
+        metalness: 0.85,
+      };
+      if (this.textures?.sawBlade) discParams.map = this.textures.sawBlade;
+      const discMat = this.trackMat(new THREE.MeshStandardMaterial(discParams));
+      const disc = new THREE.Mesh(discGeo, discMat);
+      sawDisc.add(disc);
+
+      // Physical extruded saw teeth around circumference
+      const teethCount = 14;
+      const toothGeo = this.trackGeo(new THREE.ConeGeometry(radius * 0.17, radius * 0.34, 4));
+      const toothMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xe2e8f0,
+          emissive: 0x3b0f14,
+          emissiveIntensity: 0.35,
+          roughness: 0.22,
+          metalness: 0.9,
+        })
+      );
+      for (let i = 0; i < teethCount; i++) {
+        const a = (i / teethCount) * Math.PI * 2;
+        const tooth = new THREE.Mesh(toothGeo, toothMat);
+        tooth.position.set(Math.cos(a) * (radius * 0.94), Math.sin(a) * (radius * 0.94), 0);
+        tooth.rotation.z = a - Math.PI * 0.5;
+        sawDisc.add(tooth);
+      }
+
+      // Glowing warning core hub (blooms!)
+      const hubGeo = this.trackGeo(new THREE.CylinderGeometry(radius * 0.26, radius * 0.26, 0.28, 16));
+      hubGeo.rotateX(Math.PI * 0.5);
+      const hubMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xff4040,
+          emissive: 0xff1e1e,
+          emissiveIntensity: 1.5,
+          roughness: 0.2,
+          metalness: 0.3,
+        })
+      );
+      sawDisc.add(new THREE.Mesh(hubGeo, hubMat));
+
+      if (def.swingLength && def.swingLength > 0.2) {
+        // Swinging pendulum chain anchored at def.pos
+        const pivot = new THREE.Group();
+        const anchorGeo = this.trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.45, 12));
+        anchorGeo.rotateX(Math.PI * 0.5);
+        const anchorMat = this.trackMat(
+          new THREE.MeshStandardMaterial({ color: 0x262930, metalness: 0.8, roughness: 0.35 })
+        );
+        root.add(new THREE.Mesh(anchorGeo, anchorMat));
+
+        const linkCount = Math.max(3, Math.round(def.swingLength / 0.72));
+        const linkGeo = this.trackGeo(new THREE.BoxGeometry(0.16, 0.62, 0.16));
+        const linkMat = this.trackMat(
+          new THREE.MeshStandardMaterial({ color: 0x3f4652, metalness: 0.82, roughness: 0.35 })
+        );
+        for (let i = 0; i < linkCount; i++) {
+          const link = new THREE.Mesh(linkGeo, linkMat);
+          link.position.y = -((i + 0.5) / linkCount) * def.swingLength;
+          pivot.add(link);
+        }
+        sawDisc.position.y = -def.swingLength;
+        pivot.add(sawDisc);
+        root.add(pivot);
+        this.group.add(root);
+
+        this.hazards.push({
+          def,
+          group: root,
+          sawDisc,
+          pendulumPivot: pivot,
+          sawPos: new THREE.Vector3(def.pos.x, def.pos.y - def.swingLength, 0),
+          active: true,
+          phase: Math.random() * Math.PI * 2,
+        });
+      } else {
+        // Rail-mounted patrolling saw blade
+        if (def.moveOffset && (Math.abs(def.moveOffset.x) > 0.1 || Math.abs(def.moveOffset.y) > 0.1)) {
+          const ox = def.moveOffset.x;
+          const oy = def.moveOffset.y;
+          const len = Math.hypot(ox, oy);
+          const railGeo = this.trackGeo(new THREE.BoxGeometry(len, 0.22, 0.26));
+          const railMat = this.trackMat(
+            new THREE.MeshStandardMaterial({ color: 0x1e222b, metalness: 0.75, roughness: 0.42 })
+          );
+          const rail = new THREE.Mesh(railGeo, railMat);
+          rail.position.set(ox * 0.5, oy * 0.5, -0.18);
+          rail.rotation.z = Math.atan2(oy, ox);
+          root.add(rail);
+
+          // Glowing rail end stops
+          const stopGeo = this.trackGeo(new THREE.SphereGeometry(0.22, 10, 8));
+          const stopMat = this.trackMat(
+            new THREE.MeshStandardMaterial({ color: 0xffb74d, emissive: 0xff6d00, emissiveIntensity: 1.0 })
+          );
+          const s1 = new THREE.Mesh(stopGeo, stopMat);
+          s1.position.set(0, 0, -0.18);
+          const s2 = new THREE.Mesh(stopGeo, stopMat);
+          s2.position.set(ox, oy, -0.18);
+          root.add(s1, s2);
+        }
+
+        root.add(sawDisc);
+        this.group.add(root);
+        this.hazards.push({
+          def,
+          group: root,
+          sawDisc,
+          sawPos: new THREE.Vector3(def.pos.x, def.pos.y, 0),
+          active: true,
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
+    } else if (def.kind === 'fire_bar') {
       const hubGeo = this.trackGeo(new THREE.CylinderGeometry(0.48, 0.56, 0.65, 14));
-      const hubMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x2b2024, roughness: 0.4, metalness: 0.6 }));
+      hubGeo.rotateX(Math.PI * 0.5);
+      const hubMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x2b2024, roughness: 0.4, metalness: 0.68 })
+      );
       root.add(new THREE.Mesh(hubGeo, hubMat));
 
       const balls: THREE.Mesh[] = [];
@@ -462,18 +740,25 @@ export class InteractiveProps {
         new THREE.MeshStandardMaterial({
           color: 0xffd54f,
           emissive: 0xff3d00,
-          emissiveIntensity: 1.25,
-          roughness: 0.2,
+          emissiveIntensity: 1.65,
+          roughness: 0.18,
         })
       );
       for (let i = 1; i <= count; i++) {
         const b = new THREE.Mesh(ballGeo, ballMat);
-        b.position.set((i / count) * radius, 0.35, 0);
+        b.position.set((i / count) * radius, 0, 0);
         root.add(b);
         balls.push(b);
       }
       this.group.add(root);
-      this.hazards.push({ def, group: root, balls, active: true, phase: Math.random() * Math.PI * 2 });
+      this.hazards.push({
+        def,
+        group: root,
+        balls,
+        sawPos: new THREE.Vector3(),
+        active: true,
+        phase: Math.random() * Math.PI * 2,
+      });
     } else if (def.kind === 'lava_geyser') {
       const ventGeo = this.trackGeo(new THREE.CylinderGeometry(0.65, 0.95, 0.45, 14));
       const ventMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x26181a, roughness: 0.85 }));
@@ -487,7 +772,7 @@ export class InteractiveProps {
         new THREE.MeshStandardMaterial({
           color: 0xffab40,
           emissive: 0xff3d00,
-          emissiveIntensity: 1.35,
+          emissiveIntensity: 1.65,
           transparent: true,
           opacity: 0.88,
           roughness: 0.2,
@@ -498,59 +783,67 @@ export class InteractiveProps {
       col.visible = false;
       root.add(col);
       this.group.add(root);
-      this.hazards.push({ def, group: root, column: col, active: false, phase: 0 });
+      this.hazards.push({
+        def,
+        group: root,
+        column: col,
+        sawPos: new THREE.Vector3(),
+        active: false,
+        phase: 0,
+      });
     } else {
       // spike_strip
       const sx = def.size?.x ?? 2.6;
-      const sz = def.size?.z ?? 1.2;
+      const sz = def.size?.z ?? 2.4;
       const baseGeo = this.trackGeo(new THREE.BoxGeometry(sx, 0.16, sz));
-      const baseMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x3b424d, roughness: 0.45, metalness: 0.6 }));
+      const baseMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x3b424d, roughness: 0.45, metalness: 0.65 })
+      );
       const base = new THREE.Mesh(baseGeo, baseMat);
       base.position.y = 0.08;
       root.add(base);
 
-      const spikeGeo = this.trackGeo(new THREE.ConeGeometry(0.18, 0.62, 6));
+      const spikeGeo = this.trackGeo(new THREE.ConeGeometry(0.19, 0.68, 6));
       const spikeMat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xe53935,
-          emissive: 0x7a1212,
-          emissiveIntensity: 0.35,
-          roughness: 0.28,
-          metalness: 0.65,
+          color: 0xff2e44,
+          emissive: 0xb71c1c,
+          emissiveIntensity: 0.75,
+          roughness: 0.24,
+          metalness: 0.72,
         })
       );
       const nx = Math.max(2, Math.floor(sx / 0.55));
-      const nz = Math.max(1, Math.floor(sz / 0.55));
       for (let ix = 0; ix < nx; ix++) {
-        for (let iz = 0; iz < nz; iz++) {
-          const sp = new THREE.Mesh(spikeGeo, spikeMat);
-          sp.position.set(
-            ((ix + 0.5) / nx - 0.5) * (sx - 0.2),
-            0.46,
-            ((iz + 0.5) / nz - 0.5) * (sz - 0.2)
-          );
-          root.add(sp);
-        }
+        const sp = new THREE.Mesh(spikeGeo, spikeMat);
+        sp.position.set(((ix + 0.5) / nx - 0.5) * (sx - 0.2), 0.5, 0);
+        root.add(sp);
       }
       this.group.add(root);
-      this.hazards.push({ def, group: root, active: true, phase: 0 });
+      this.hazards.push({
+        def,
+        group: root,
+        sawPos: new THREE.Vector3(),
+        active: true,
+        phase: 0,
+      });
     }
   }
 
   private buildCollectible(def: CollectibleDef): void {
     const root = new THREE.Group();
-    root.position.set(def.pos.x, def.pos.y, def.pos.z);
+    root.position.set(def.pos.x, def.pos.y, 0);
 
     if (def.kind === 'gem') {
       const geo = this.trackGeo(new THREE.OctahedronGeometry(0.32, 0));
       geo.scale(0.85, 1.25, 0.85);
       const mat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xffd54f,
-          emissive: 0xff8f00,
-          emissiveIntensity: 0.65,
-          roughness: 0.16,
-          metalness: 0.55,
+          color: 0xffde59,
+          emissive: 0xff9f00,
+          emissiveIntensity: 1.05,
+          roughness: 0.12,
+          metalness: 0.6,
         })
       );
       root.add(new THREE.Mesh(geo, mat));
@@ -564,7 +857,7 @@ export class InteractiveProps {
       const ctx = letterCanvas.getContext('2d')!;
       ctx.fillStyle = '#d98a1c';
       ctx.fillRect(0, 0, 128, 128);
-      ctx.strokeStyle = '#fff1a8';
+      ctx.strokeStyle = '#fff3b8';
       ctx.lineWidth = 10;
       ctx.strokeRect(5, 5, 118, 118);
       ctx.font = '900 84px system-ui, sans-serif';
@@ -578,58 +871,59 @@ export class InteractiveProps {
       lTex.colorSpace = THREE.SRGBColorSpace;
       this.ownedTextures.push(lTex);
 
-      const boxGeo = this.trackGeo(new THREE.BoxGeometry(0.95, 0.95, 0.34));
+      const boxGeo = this.trackGeo(new THREE.BoxGeometry(0.95, 0.95, 0.36));
       const boxMat = this.trackMat(
         new THREE.MeshStandardMaterial({
           map: lTex,
           emissive: 0xffb300,
-          emissiveIntensity: 0.42,
-          roughness: 0.22,
-          metalness: 0.5,
+          emissiveIntensity: 0.72,
+          roughness: 0.2,
+          metalness: 0.55,
         })
       );
       root.add(new THREE.Mesh(boxGeo, boxMat));
 
-      const haloGeo = this.trackGeo(new THREE.TorusGeometry(0.72, 0.045, 8, 24));
+      const haloGeo = this.trackGeo(new THREE.TorusGeometry(0.74, 0.05, 8, 24));
       const haloMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffe57f }));
       root.add(new THREE.Mesh(haloGeo, haloMat));
     } else if (def.kind === 'star_crystal') {
       const crystalGeo = this.trackGeo(new THREE.OctahedronGeometry(0.68, 0));
-      crystalGeo.scale(0.85, 1.35, 0.85);
+      crystalGeo.scale(0.85, 1.38, 0.85);
       const crystalMat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0x53f3ff,
-          emissive: 0x00b0ff,
-          emissiveIntensity: 0.95,
-          roughness: 0.1,
-          metalness: 0.35,
+          color: 0x62f8ff,
+          emissive: 0x00d0ff,
+          emissiveIntensity: 1.5,
+          roughness: 0.08,
+          metalness: 0.4,
           transparent: true,
-          opacity: 0.92,
+          opacity: 0.94,
         })
       );
       root.add(new THREE.Mesh(crystalGeo, crystalMat));
 
-      const ringGeo = this.trackGeo(new THREE.TorusGeometry(0.92, 0.05, 8, 24));
+      const ringGeo = this.trackGeo(new THREE.TorusGeometry(0.94, 0.055, 8, 26));
       const ringMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffe57f }));
       const ring = new THREE.Mesh(ringGeo, ringMat);
       ring.rotation.x = Math.PI * 0.3;
       root.add(ring);
     } else if (def.kind === 'shield_mask') {
-      // Stylized Kitsune spirit mask
       const faceGeo = this.trackGeo(new THREE.SphereGeometry(0.42, 14, 12));
       faceGeo.scale(0.95, 1.05, 0.45);
       const faceMat = this.trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xfff8ee,
           emissive: 0xffab40,
-          emissiveIntensity: 0.35,
-          roughness: 0.25,
+          emissiveIntensity: 0.65,
+          roughness: 0.22,
         })
       );
       root.add(new THREE.Mesh(faceGeo, faceMat));
 
       const earGeo = this.trackGeo(new THREE.ConeGeometry(0.16, 0.42, 4));
-      const earMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xe53935, emissive: 0xb71c1c, emissiveIntensity: 0.4 }));
+      const earMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xe53935, emissive: 0xc62828, emissiveIntensity: 0.75 })
+      );
       for (const sx of [-0.24, 0.24]) {
         const ear = new THREE.Mesh(earGeo, earMat);
         ear.position.set(sx, 0.46, 0);
@@ -637,17 +931,16 @@ export class InteractiveProps {
         root.add(ear);
       }
 
-      const ringGeo = this.trackGeo(new THREE.TorusGeometry(0.68, 0.04, 8, 22));
+      const ringGeo = this.trackGeo(new THREE.TorusGeometry(0.7, 0.045, 8, 24));
       const ringMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0x53f3ff }));
       root.add(new THREE.Mesh(ringGeo, ringMat));
     } else {
-      // heart
       const hMat = this.trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xff4d6d,
-          emissive: 0xc9184a,
-          emissiveIntensity: 0.65,
-          roughness: 0.2,
+          emissive: 0xe61c4a,
+          emissiveIntensity: 1.05,
+          roughness: 0.18,
         })
       );
       const lGeo = this.trackGeo(new THREE.SphereGeometry(0.24, 12, 10));
@@ -666,8 +959,8 @@ export class InteractiveProps {
     this.collectibles.push({
       def,
       group: root,
-      basePos: new THREE.Vector3(def.pos.x, def.pos.y, def.pos.z),
-      pos: new THREE.Vector3(def.pos.x, def.pos.y, def.pos.z),
+      basePos: new THREE.Vector3(def.pos.x, def.pos.y, 0),
+      pos: new THREE.Vector3(def.pos.x, def.pos.y, 0),
       collected: false,
       bobOffset: Math.random() * Math.PI * 2,
     });
@@ -675,40 +968,40 @@ export class InteractiveProps {
 
   private buildCheckpoint(def: CheckpointDef): void {
     const root = new THREE.Group();
-    root.position.set(def.pos.x, def.pos.y, def.pos.z);
+    root.position.set(def.pos.x, def.pos.y, 0);
 
-    const postGeo = this.trackGeo(new THREE.CylinderGeometry(0.12, 0.16, 2.2, 8));
+    const postGeo = this.trackGeo(new THREE.CylinderGeometry(0.12, 0.16, 2.3, 8));
     const postMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x5d4037, roughness: 0.8 }));
     const post = new THREE.Mesh(postGeo, postMat);
-    post.position.y = 1.1;
+    post.position.y = 1.15;
     root.add(post);
 
     const armGeo = this.trackGeo(new THREE.BoxGeometry(0.95, 0.14, 0.22));
-    const armMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xb71c1c, roughness: 0.6 }));
+    const armMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xc62828, roughness: 0.55 }));
     const arm = new THREE.Mesh(armGeo, armMat);
-    arm.position.set(0.25, 2.15, 0);
+    arm.position.set(0.25, 2.25, 0);
     root.add(arm);
 
     const lanternGeo = this.trackGeo(new THREE.SphereGeometry(0.32, 12, 10));
-    lanternGeo.scale(1, 1.3, 1);
+    lanternGeo.scale(1, 1.32, 1);
     const lanternMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xd8cfc2,
         emissive: 0x4a3b2a,
-        emissiveIntensity: 0.2,
-        roughness: 0.35,
+        emissiveIntensity: 0.22,
+        roughness: 0.3,
       })
     );
     const lantern = new THREE.Mesh(lanternGeo, lanternMat);
-    lantern.position.set(0.56, 1.72, 0);
+    lantern.position.set(0.56, 1.82, 0);
     root.add(lantern);
 
-    const haloGeo = this.trackGeo(new THREE.RingGeometry(0.45, 0.58, 18));
+    const haloGeo = this.trackGeo(new THREE.RingGeometry(0.45, 0.58, 20));
     const haloMat = this.trackMat(
-      new THREE.MeshBasicMaterial({ color: 0xffd54f, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+      new THREE.MeshBasicMaterial({ color: 0xffd54f, side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
     );
     const halo = new THREE.Mesh(haloGeo, haloMat);
-    halo.position.set(0.56, 1.72, 0);
+    halo.position.set(0.56, 1.82, 0);
     halo.visible = false;
     root.add(halo);
 
@@ -718,70 +1011,81 @@ export class InteractiveProps {
 
   private buildGoalTorii(goalPos: Vec3): void {
     const root = new THREE.Group();
-    root.position.set(goalPos.x, goalPos.y, goalPos.z);
+    root.position.set(goalPos.x, goalPos.y, 0);
 
-    const vermilion = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xd62828, roughness: 0.42 }));
-    const gold = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf4c430, roughness: 0.28, metalness: 0.65 }));
-    const dark = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1d1b24, roughness: 0.6 }));
+    const vermilion = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd92626,
+        emissive: 0x4f0a0a,
+        emissiveIntensity: 0.22,
+        roughness: 0.4,
+      })
+    );
+    const gold = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffd54f,
+        emissive: 0xa67400,
+        emissiveIntensity: 0.55,
+        roughness: 0.24,
+        metalness: 0.72,
+      })
+    );
+    const dark = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1724, roughness: 0.58 }));
 
-    // Pillars
-    const pillarGeo = this.trackGeo(new THREE.CylinderGeometry(0.32, 0.38, 6.2, 14));
-    for (const sx of [-2.45, 2.45]) {
+    const pillarGeo = this.trackGeo(new THREE.CylinderGeometry(0.32, 0.4, 6.4, 14));
+    for (const sx of [-2.55, 2.55]) {
       const p = new THREE.Mesh(pillarGeo, vermilion);
-      p.position.set(sx, 3.1, 0);
+      p.position.set(sx, 3.2, 0);
       p.castShadow = true;
       root.add(p);
 
-      const base = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.48, 0.55, 0.55, 14)), dark);
+      const base = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(0.48, 0.56, 0.55, 14)), dark);
       base.position.set(sx, 0.27, 0);
       root.add(base);
     }
 
-    // Crossbeams
-    const lowerBeam = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(6.6, 0.48, 0.52)), vermilion);
-    lowerBeam.position.y = 5.1;
-    const upperBeam = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(7.6, 0.62, 0.78)), vermilion);
-    upperBeam.position.y = 6.25;
-    const crown = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(8.0, 0.26, 0.92)), dark);
-    crown.position.y = 6.66;
-    const emblem = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.85, 1.0, 0.25)), gold);
-    emblem.position.y = 5.65;
+    const lowerBeam = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(6.8, 0.48, 0.54)), vermilion);
+    lowerBeam.position.y = 5.25;
+    const upperBeam = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(7.9, 0.64, 0.82)), vermilion);
+    upperBeam.position.y = 6.4;
+    const crown = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(8.3, 0.26, 0.96)), dark);
+    crown.position.y = 6.82;
+    const emblem = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.88, 1.05, 0.28)), gold);
+    emblem.position.y = 5.82;
     root.add(lowerBeam, upperBeam, crown, emblem);
 
-    // Swirling portal plane
     const portalMat = this.trackMat(
       new THREE.MeshBasicMaterial({
         color: 0x53f3ff,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.46,
         side: THREE.DoubleSide,
       })
     );
     this.goalPortalMat = portalMat;
-    const portal = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(4.3, 4.9)), portalMat);
-    portal.position.y = 2.45;
+    const portal = new THREE.Mesh(this.trackGeo(new THREE.PlaneGeometry(4.5, 5.1)), portalMat);
+    portal.position.y = 2.55;
     root.add(portal);
 
-    const ringGeo = this.trackGeo(new THREE.TorusGeometry(1.75, 0.08, 10, 32));
+    const ringGeo = this.trackGeo(new THREE.TorusGeometry(1.85, 0.085, 10, 32));
     const ring = new THREE.Mesh(ringGeo, gold);
-    ring.position.y = 2.55;
+    ring.position.y = 2.65;
     this.goalRing = ring;
     root.add(ring);
 
-    // Lock barrier bars when boss is alive
     const lockGroup = new THREE.Group();
-    const barGeo = this.trackGeo(new THREE.BoxGeometry(0.2, 4.9, 0.2));
+    const barGeo = this.trackGeo(new THREE.BoxGeometry(0.22, 5.1, 0.22));
     const lockMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: 0x2a1426,
         emissive: 0xff1744,
-        emissiveIntensity: 0.85,
-        roughness: 0.3,
+        emissiveIntensity: 1.3,
+        roughness: 0.28,
       })
     );
-    for (const bx of [-1.2, 0, 1.2]) {
+    for (const bx of [-1.25, 0, 1.25]) {
       const bar = new THREE.Mesh(barGeo, lockMat);
-      bar.position.set(bx, 2.45, 0);
+      bar.position.set(bx, 2.55, 0);
       lockGroup.add(bar);
     }
     lockGroup.visible = false;
@@ -797,11 +1101,11 @@ export class InteractiveProps {
       if (!p.solid) continue;
       out.push({
         ...p.def,
-        pos: { x: p.center.x, y: p.center.y, z: p.center.z },
+        pos: { x: p.center.x, y: p.center.y, z: 0 },
         deltaPos: {
           x: p.center.x - p.prevCenter.x,
           y: p.center.y - p.prevCenter.y,
-          z: p.center.z - p.prevCenter.z,
+          z: 0,
         },
         solid: p.solid,
       });
@@ -817,20 +1121,18 @@ export class InteractiveProps {
         (p.def.kind === 'phase_magenta' && phase === 'magenta') ||
         (p.def.kind === 'phase_cyan' && phase === 'cyan');
       p.solid = matches;
-      p.material.opacity = matches ? 0.94 : 0.14;
-      p.material.emissiveIntensity = matches ? 0.65 : 0.1;
+      p.material.opacity = matches ? 0.94 : 0.12;
+      p.material.emissiveIntensity = matches ? 1.25 : 0.08;
       if (p.wireframe) {
         const lineMat = p.wireframe.material as THREE.LineBasicMaterial;
-        lineMat.opacity = matches ? 0.95 : 0.45;
+        lineMat.opacity = matches ? 1.0 : 0.55;
       }
     }
   }
 
   public setGoalLocked(locked: boolean): void {
     this.goalLocked = locked;
-    if (this.goalLockGroup) {
-      this.goalLockGroup.visible = locked;
-    }
+    if (this.goalLockGroup) this.goalLockGroup.visible = locked;
     if (this.goalPortalMat) {
       this.goalPortalMat.color.setHex(locked ? 0xff1744 : 0x53f3ff);
       this.goalPortalMat.opacity = locked ? 0.25 : 0.48;
@@ -875,24 +1177,22 @@ export class InteractiveProps {
     let reachedGoal = false;
     let checkpointActivated: { id: string; pos: Vec3 } | undefined;
 
-    // 1. Update platforms
-    let standingOnId: string | null = null;
+    // 1. Update Platforms
     for (const p of this.platforms) {
       p.prevCenter.copy(p.center);
 
       if (p.def.kind === 'moving' && p.def.moveOffset) {
-        const speed = p.def.moveSpeed ?? 1.2;
+        const speed = p.def.moveSpeed ?? 1.25;
         p.phase += dt * speed;
         const t = (Math.sin(p.phase) + 1) * 0.5;
         p.center.set(
           p.def.pos.x + p.def.moveOffset.x * t,
           p.def.pos.y + p.def.moveOffset.y * t,
-          p.def.pos.z + p.def.moveOffset.z * t
+          0
         );
         p.mesh.position.copy(p.center);
       } else if (p.def.kind === 'conveyor' && p.conveyorTex) {
-        const cv = p.def.conveyorVel ?? { x: 0, y: 0, z: -3.5 };
-        p.conveyorTex.offset.y -= cv.z * dt * 0.25;
+        const cv = p.def.conveyorVel ?? { x: 4.0, y: 0, z: 0 };
         p.conveyorTex.offset.x -= cv.x * dt * 0.25;
       } else if (p.def.kind === 'bouncy') {
         if (p.bounceSquash > 0.001) {
@@ -908,19 +1208,19 @@ export class InteractiveProps {
           p.mesh.position.set(
             p.center.x + (Math.random() - 0.5) * 0.14,
             p.center.y + (Math.random() - 0.5) * 0.06,
-            p.center.z + (Math.random() - 0.5) * 0.14
+            0
           );
           if (p.crumbleTimer <= 0) {
             p.crumbleState = 'fallen';
-            p.crumbleTimer = 3.5;
+            p.crumbleTimer = 3.2;
             p.solid = false;
-            this.vfx.emit({ type: 'dust', pos: { x: p.center.x, y: p.center.y, z: p.center.z }, color: 0xd4a373, scale: 1.3 });
+            this.vfx.emit({ type: 'dust', pos: { x: p.center.x, y: p.center.y, z: 0 }, color: 0xd4a373, scale: 1.3 });
           }
         } else if (p.crumbleState === 'fallen') {
           p.crumbleTimer -= dt;
           p.mesh.position.y -= dt * 11;
-          p.mesh.rotation.x += dt * 1.4;
-          p.material.opacity = Math.max(0, (p.crumbleTimer - 2.4) / 1.1);
+          p.mesh.rotation.z += dt * 1.4;
+          p.material.opacity = Math.max(0, (p.crumbleTimer - 2.1) / 1.1);
           p.material.transparent = true;
           if (p.crumbleTimer <= 0) {
             p.crumbleState = 'idle';
@@ -929,42 +1229,36 @@ export class InteractiveProps {
             p.mesh.rotation.set(0, 0, 0);
             p.material.opacity = 1;
             p.material.transparent = false;
-            this.vfx.emit({ type: 'sparkle', pos: { x: p.center.x, y: p.center.y + 0.3, z: p.center.z }, color: 0xffe082, scale: 0.9 });
+            this.vfx.emit({ type: 'sparkle', pos: { x: p.center.x, y: p.center.y + 0.3, z: 0 }, color: 0xffe082, scale: 0.9 });
           }
         }
       }
 
-      // Check player standing on top of platform
       if (p.solid && !playerState.inBarrelId) {
         const dx = Math.abs(playerState.pos.x - p.center.x);
-        const dz = Math.abs(playerState.pos.z - p.center.z);
         const topY = p.center.y + p.def.size.y * 0.5;
         if (
           dx <= p.def.size.x * 0.5 + 0.38 &&
-          dz <= p.def.size.z * 0.5 + 0.38 &&
-          Math.abs(playerState.pos.y - topY) <= 0.35 &&
+          Math.abs(playerState.pos.y - topY) <= 0.36 &&
           playerState.vel.y <= 0.5
         ) {
-          standingOnId = p.def.id;
           if (p.def.kind === 'bouncy' && p.bounceSquash < 0.4) {
             p.bounceSquash = 1.0;
-            bounceVelY = 20.0;
+            bounceVelY = 21.0;
             this.callbacks.onSfx?.('crate_bounce', 1.25);
             this.callbacks.onRumble?.(0.32, 85);
-            this.vfx.emit({ type: 'shockwave', pos: { x: p.center.x, y: topY, z: p.center.z }, color: 0xffd54f, scale: 0.85 });
+            this.vfx.emit({ type: 'shockwave', pos: { x: p.center.x, y: topY, z: 0 }, color: 0xffd54f, scale: 0.85 });
           } else if (p.def.kind === 'crumbling' && p.crumbleState === 'idle') {
             p.crumbleState = 'shaking';
-            p.crumbleTimer = 0.65;
+            p.crumbleTimer = 0.62;
             this.callbacks.onSfx?.('tnt_tick', 0.85);
           }
         }
       }
     }
-    this.lastGroundedPlatformId = standingOnId;
-    void this.lastGroundedPlatformId;
     void this.activePhase;
 
-    // 2. Blast Barrels (DKC fox-cannons)
+    // 2. Blast Barrels (Strict 2D XY Cannons)
     for (const b of this.barrels) {
       if (b.cooldown > 0) b.cooldown -= dt;
       if (b.recoil > 0) {
@@ -975,17 +1269,15 @@ export class InteractiveProps {
         b.cannonMesh.scale.set(1, 1, 1);
       }
 
+      // Pulse glowing aim arrow
+      b.arrowMesh.position.y = 1.48 + Math.sin(time * 7.5 + b.def.pos.x) * 0.14;
+
       if (b.def.rotateSpeed) {
         b.phase += dt * b.def.rotateSpeed;
-        const range = b.def.aimYawRange ?? [-0.8, 0.8];
-        const yaw = b.baseYaw + ((Math.sin(b.phase) + 1) * 0.5) * (range[1] - range[0]) + range[0];
-        const horiz = Math.hypot(b.def.targetDir.x, b.def.targetDir.z);
-        b.currentDir.set(Math.sin(yaw) * horiz, b.def.targetDir.y, Math.cos(yaw) * horiz).normalize();
-        b.cannonMesh.lookAt(
-          b.group.position.x + b.currentDir.x * 5,
-          b.group.position.y + b.currentDir.y * 5,
-          b.group.position.z + b.currentDir.z * 5
-        );
+        const range = b.def.aimYawRange ?? [-0.7, 0.7];
+        const angleZ = b.baseAngleZ + Math.sin(b.phase) * ((range[1] - range[0]) * 0.5) + (range[0] + range[1]) * 0.5;
+        b.cannonMesh.rotation.z = angleZ;
+        b.currentDir.set(-Math.sin(angleZ), Math.cos(angleZ), 0).normalize();
       } else {
         b.group.position.y = b.def.pos.y + Math.sin(time * 2.2 + b.def.pos.x) * 0.14;
       }
@@ -998,7 +1290,7 @@ export class InteractiveProps {
             launchVel = {
               x: b.currentDir.x * b.def.launchPower,
               y: b.currentDir.y * b.def.launchPower,
-              z: b.currentDir.z * b.def.launchPower,
+              z: 0,
             };
             exitBarrel = true;
             enterBarrelId = null;
@@ -1008,16 +1300,15 @@ export class InteractiveProps {
           launchVel = {
             x: b.currentDir.x * b.def.launchPower,
             y: b.currentDir.y * b.def.launchPower,
-            z: b.currentDir.z * b.def.launchPower,
+            z: 0,
           };
           exitBarrel = true;
           enterBarrelId = null;
         }
       } else if (!this.activeBarrel && !playerState.inBarrelId && b.cooldown <= 0) {
         const dx = playerState.pos.x - b.group.position.x;
-        const dy = playerState.pos.y + 0.7 - b.group.position.y;
-        const dz = playerState.pos.z - b.group.position.z;
-        if (dx * dx + dy * dy + dz * dz <= 1.35 * 1.35) {
+        const dy = playerState.pos.y + 0.75 - b.group.position.y;
+        if (dx * dx + dy * dy <= 1.38 * 1.38) {
           b.occupied = true;
           b.autoFireTimer = 0.25;
           this.activeBarrel = b;
@@ -1028,9 +1319,41 @@ export class InteractiveProps {
       }
     }
 
-    // 3. Hazards
+    // 3. Hazards (Strict 2D XY checks!)
     for (const h of this.hazards) {
-      if (h.def.kind === 'fire_bar' && h.balls) {
+      if (h.def.kind === 'saw_blade' && h.sawDisc) {
+        const radius = h.def.radius ?? 1.35;
+        const speed = h.def.speed ?? 1.8;
+        h.sawDisc.rotation.z -= dt * 7.8;
+        h.phase += dt * speed;
+
+        if (h.pendulumPivot && h.def.swingLength) {
+          const swingAngle = Math.sin(h.phase) * 0.92;
+          h.pendulumPivot.rotation.z = swingAngle;
+          h.sawPos.set(
+            h.def.pos.x + Math.sin(swingAngle) * h.def.swingLength,
+            h.def.pos.y - Math.cos(swingAngle) * h.def.swingLength,
+            0
+          );
+        } else if (h.def.moveOffset) {
+          const t = (Math.sin(h.phase) + 1) * 0.5;
+          const ox = h.def.moveOffset.x * t;
+          const oy = h.def.moveOffset.y * t;
+          h.sawDisc.position.set(ox, oy, 0);
+          h.sawPos.set(h.def.pos.x + ox, h.def.pos.y + oy, 0);
+        } else {
+          h.sawPos.set(h.def.pos.x, h.def.pos.y, 0);
+        }
+
+        if (!playerState.inBarrelId) {
+          const dx = playerState.pos.x - h.sawPos.x;
+          const dy = playerState.pos.y + 0.78 - h.sawPos.y;
+          const hitR = radius * 0.88 + 0.34;
+          if (dx * dx + dy * dy <= hitR * hitR) {
+            hurt = true;
+          }
+        }
+      } else if (h.def.kind === 'fire_bar' && h.balls) {
         const speed = h.def.speed ?? 1.8;
         h.phase += dt * speed;
         const radius = h.def.radius ?? 3.6;
@@ -1038,15 +1361,12 @@ export class InteractiveProps {
         for (let i = 0; i < count; i++) {
           const dist = ((i + 1) / count) * radius;
           const bx = Math.cos(h.phase) * dist;
-          const bz = Math.sin(h.phase) * dist;
-          h.balls[i].position.set(bx, 0.35, bz);
+          const by = Math.sin(h.phase) * dist;
+          h.balls[i].position.set(bx, by, 0);
           if (!playerState.inBarrelId) {
-            const wx = h.def.pos.x + bx;
-            const wz = h.def.pos.z + bz;
-            const dx = playerState.pos.x - wx;
-            const dy = playerState.pos.y + 0.65 - (h.def.pos.y + 0.35);
-            const dz = playerState.pos.z - wz;
-            if (Math.abs(dy) < 0.95 && dx * dx + dz * dz < 0.72 * 0.72) {
+            const dx = playerState.pos.x - (h.def.pos.x + bx);
+            const dy = playerState.pos.y + 0.78 - (h.def.pos.y + by);
+            if (dx * dx + dy * dy < 0.72 * 0.72) {
               hurt = true;
             }
           }
@@ -1055,31 +1375,33 @@ export class InteractiveProps {
         const period = h.def.period ?? 3.4;
         h.phase = (h.phase + dt) % period;
         const ratio = h.phase / period;
+        const warning = ratio > 0.38 && ratio <= 0.52;
         const erupting = ratio > 0.52 && ratio < 0.88;
         h.active = erupting;
         h.column.visible = erupting;
+        if (warning && Math.random() < 0.25) {
+          this.vfx.emit({
+            type: 'sparkle',
+            pos: { x: h.def.pos.x + (Math.random() - 0.5) * 0.6, y: h.def.pos.y + 0.5, z: 0 },
+            color: 0xffab40,
+            scale: 0.48,
+          });
+        }
         if (erupting) {
           const pulse = 0.9 + Math.sin(time * 24) * 0.12;
           h.column.scale.set(pulse, 1, pulse);
           if (!playerState.inBarrelId) {
             const colH = h.def.size?.y ?? 5.5;
-            const dx = playerState.pos.x - h.def.pos.x;
-            const dz = playerState.pos.z - h.def.pos.z;
-            if (
-              dx * dx + dz * dz < 0.9 * 0.9 &&
-              playerState.pos.y < h.def.pos.y + colH &&
-              playerState.pos.y + 1.5 > h.def.pos.y
-            ) {
+            const dx = Math.abs(playerState.pos.x - h.def.pos.x);
+            if (dx < 0.88 && playerState.pos.y < h.def.pos.y + colH && playerState.pos.y + 1.5 > h.def.pos.y) {
               hurt = true;
             }
           }
         }
       } else if (h.def.kind === 'spike_strip' && !playerState.inBarrelId) {
         const sx = h.def.size?.x ?? 2.6;
-        const sz = h.def.size?.z ?? 1.2;
         if (
-          Math.abs(playerState.pos.x - h.def.pos.x) < sx * 0.5 + 0.25 &&
-          Math.abs(playerState.pos.z - h.def.pos.z) < sz * 0.5 + 0.25 &&
+          Math.abs(playerState.pos.x - h.def.pos.x) < sx * 0.5 + 0.22 &&
           playerState.pos.y < h.def.pos.y + 0.78 &&
           playerState.pos.y + 1.2 > h.def.pos.y
         ) {
@@ -1088,32 +1410,30 @@ export class InteractiveProps {
       }
     }
 
-    // 4. Collectibles (with gem magnetism)
+    // 4. Collectibles (Strict 2D XY magnetism & pickup)
     for (const c of this.collectibles) {
       if (c.collected) continue;
       c.group.rotation.y += dt * (c.def.kind === 'gem' ? 2.8 : 1.7);
       const bobY = Math.sin(time * 3.0 + c.bobOffset) * 0.18;
 
       const dx = playerState.pos.x - c.pos.x;
-      const dy = playerState.pos.y + 0.8 - c.pos.y;
-      const dz = playerState.pos.z - c.pos.z;
-      const dist = Math.hypot(dx, dy, dz);
+      const dy = playerState.pos.y + 0.82 - c.pos.y;
+      const dist = Math.hypot(dx, dy);
 
-      if (c.def.kind === 'gem' && dist < 3.4 && !playerState.inBarrelId) {
-        const pull = Math.min(1, dt * 11.5);
+      if (c.def.kind === 'gem' && dist < 3.6 && !playerState.inBarrelId) {
+        const pull = Math.min(1, dt * 12.0);
         c.pos.x += dx * pull;
         c.pos.y += dy * pull;
-        c.pos.z += dz * pull;
-        c.group.position.copy(c.pos);
+        c.group.position.set(c.pos.x, c.pos.y, 0);
       } else {
-        c.group.position.set(c.pos.x, c.basePos.y + bobY, c.pos.z);
+        c.group.position.set(c.pos.x, c.basePos.y + bobY, 0);
       }
 
-      const pickupR = c.def.kind === 'gem' ? 1.05 : 1.3;
+      const pickupR = c.def.kind === 'gem' ? 1.08 : 1.32;
       if (dist <= pickupR) {
         c.collected = true;
         c.group.visible = false;
-        const pos = { x: c.pos.x, y: c.pos.y, z: c.pos.z };
+        const pos = { x: c.pos.x, y: c.pos.y, z: 0 };
         if (c.def.kind === 'gem') {
           this.gemsCollected++;
           this.callbacks.onGem?.(1, pos);
@@ -1152,18 +1472,22 @@ export class InteractiveProps {
         cp.halo.rotation.z += dt * 1.4;
         continue;
       }
-      const dx = playerState.pos.x - cp.def.pos.x;
-      const dy = playerState.pos.y - cp.def.pos.y;
-      const dz = playerState.pos.z - cp.def.pos.z;
-      if (dx * dx + dz * dz < 2.2 * 2.2 && Math.abs(dy) < 2.6) {
+      const dx = Math.abs(playerState.pos.x - cp.def.pos.x);
+      const dy = Math.abs(playerState.pos.y - cp.def.pos.y);
+      if (dx < 2.2 && dy < 2.8) {
         cp.activated = true;
         cp.lanternMat.color.setHex(0xfff3d1);
         cp.lanternMat.emissive.setHex(0xffa726);
-        cp.lanternMat.emissiveIntensity = 1.4;
+        cp.lanternMat.emissiveIntensity = 1.65;
         cp.halo.visible = true;
-        checkpointActivated = { id: cp.def.id, pos: { ...cp.def.pos } };
+        checkpointActivated = { id: cp.def.id, pos: { x: cp.def.pos.x, y: cp.def.pos.y, z: 0 } };
         this.callbacks.onSfx?.('checkpoint', 1.0);
-        this.vfx.emit({ type: 'sparkle', pos: { x: cp.def.pos.x, y: cp.def.pos.y + 1.6, z: cp.def.pos.z }, color: 0xffd54f, scale: 1.3 });
+        this.vfx.emit({
+          type: 'sparkle',
+          pos: { x: cp.def.pos.x, y: cp.def.pos.y + 1.6, z: 0 },
+          color: 0xffd54f,
+          scale: 1.3,
+        });
       }
     }
 
@@ -1172,10 +1496,9 @@ export class InteractiveProps {
       this.goalRing.rotation.z += dt * (this.goalLocked ? 0.35 : 1.5);
     }
     if (!this.goalLocked && !playerState.inBarrelId) {
-      const dx = playerState.pos.x - this.level.goalPos.x;
+      const dx = Math.abs(playerState.pos.x - this.level.goalPos.x);
       const dy = playerState.pos.y - this.level.goalPos.y;
-      const dz = playerState.pos.z - this.level.goalPos.z;
-      if (Math.abs(dx) < 2.2 && Math.abs(dz) < 1.8 && dy > -1.0 && dy < 4.8) {
+      if (dx < 2.4 && dy > -1.0 && dy < 5.0) {
         reachedGoal = true;
       }
     }
@@ -1193,7 +1516,7 @@ export class InteractiveProps {
 
   private fireBarrel(b: BarrelRuntime): void {
     b.occupied = false;
-    b.cooldown = 0.48;
+    b.cooldown = 0.45;
     b.recoil = 1.0;
     this.activeBarrel = null;
     this.callbacks.onSfx?.('barrel_blast', 1.0);
@@ -1204,7 +1527,7 @@ export class InteractiveProps {
       pos: {
         x: b.group.position.x + b.currentDir.x * 1.1,
         y: b.group.position.y + b.currentDir.y * 1.1,
-        z: b.group.position.z + b.currentDir.z * 1.1,
+        z: 0,
       },
       color: 0xffd54f,
       scale: 1.25,

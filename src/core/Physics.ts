@@ -14,6 +14,9 @@ import {
   SPIN_COOLDOWN,
   SPIN_DURATION,
   TAIL_GLIDE_MAX_FALL,
+  WALL_JUMP_VEL_X,
+  WALL_JUMP_VEL_Y,
+  WALL_SLIDE_MAX_FALL,
   type InputState,
   type PhaseColor,
   type PlatformDef,
@@ -31,7 +34,7 @@ export interface SolidBox {
   conveyorVel?: Vec3;
   active?: boolean;
   onLand?: () => void;
-  onBounce?: () => number; // returns upward velocity override if bouncy
+  onBounce?: () => number;
   onHeadBonk?: () => void;
 }
 
@@ -63,13 +66,13 @@ export class PlatformRuntime {
 
   constructor(def: PlatformDef) {
     this.def = def;
-    this.center = { x: def.pos.x, y: def.pos.y, z: def.pos.z };
-    this.prevCenter = { x: def.pos.x, y: def.pos.y, z: def.pos.z };
+    this.center = { x: def.pos.x, y: def.pos.y, z: 0 };
+    this.prevCenter = { x: def.pos.x, y: def.pos.y, z: 0 };
   }
 
   public reset(): void {
-    this.center = { x: this.def.pos.x, y: this.def.pos.y, z: this.def.pos.z };
-    this.prevCenter = { x: this.def.pos.x, y: this.def.pos.y, z: this.def.pos.z };
+    this.center = { x: this.def.pos.x, y: this.def.pos.y, z: 0 };
+    this.prevCenter = { x: this.def.pos.x, y: this.def.pos.y, z: 0 };
     this.active = true;
     this.crumbleState = 'idle';
     this.crumbleTimer = 0;
@@ -79,7 +82,7 @@ export class PlatformRuntime {
   public update(dt: number, activePhase: PhaseColor): void {
     this.prevCenter.x = this.center.x;
     this.prevCenter.y = this.center.y;
-    this.prevCenter.z = this.center.z;
+    this.prevCenter.z = 0;
 
     if (this.def.kind === 'moving' && this.def.moveOffset) {
       const speed = this.def.moveSpeed ?? 1.2;
@@ -87,7 +90,7 @@ export class PlatformRuntime {
       const t = (Math.sin(this.phase) + 1) * 0.5;
       this.center.x = this.def.pos.x + this.def.moveOffset.x * t;
       this.center.y = this.def.pos.y + this.def.moveOffset.y * t;
-      this.center.z = this.def.pos.z + this.def.moveOffset.z * t;
+      this.center.z = 0;
     }
 
     if (this.def.kind === 'crumbling') {
@@ -95,7 +98,7 @@ export class PlatformRuntime {
         this.crumbleTimer -= dt;
         if (this.crumbleTimer <= 0) {
           this.crumbleState = 'fallen';
-          this.crumbleTimer = 2.8;
+          this.crumbleTimer = 2.6;
           this.active = false;
         }
       } else if (this.crumbleState === 'fallen') {
@@ -119,7 +122,7 @@ export class PlatformRuntime {
   public triggerCrumble(): void {
     if (this.def.kind === 'crumbling' && this.crumbleState === 'idle') {
       this.crumbleState = 'shaking';
-      this.crumbleTimer = 0.55;
+      this.crumbleTimer = 0.52;
     }
   }
 
@@ -127,29 +130,35 @@ export class PlatformRuntime {
     return {
       x: this.center.x - this.prevCenter.x,
       y: this.center.y - this.prevCenter.y,
-      z: this.center.z - this.prevCenter.z,
+      z: 0,
     };
   }
 }
 
 export class PlayerPhysics {
   private coyoteTimer = 0;
+  private wallCoyoteTimer = 0;
+  private lastWallNormalX = 0;
+  private wallJumpLockTimer = 0;
   private jumpBufferTimer = 0;
   private spinCooldownTimer = 0;
   private groundPoundPauseTimer = 0;
   private landAnimTimer = 0;
-  private rollDirX = 0;
-  private rollDirZ = -1;
+  private rollDirX = 1;
   private rollMomentumTimer = 0;
   private lastGroundedPlatformId: string | null = null;
   private wasGliding = false;
 
   public reset(): void {
     this.coyoteTimer = 0;
+    this.wallCoyoteTimer = 0;
+    this.lastWallNormalX = 0;
+    this.wallJumpLockTimer = 0;
     this.jumpBufferTimer = 0;
     this.spinCooldownTimer = 0;
     this.groundPoundPauseTimer = 0;
     this.landAnimTimer = 0;
+    this.rollDirX = 1;
     this.rollMomentumTimer = 0;
     this.lastGroundedPlatformId = null;
     this.wasGliding = false;
@@ -180,13 +189,20 @@ export class PlayerPhysics {
       activePlatformId: null,
     };
 
+    // Strict 2.5D XY gameplay plane lock
+    player.pos.z = 0;
+    player.vel.z = 0;
+
     const wasGrounded = player.grounded;
+    const moveX = Math.max(-1, Math.min(1, worldMove.x));
 
     // Timers
     if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
     if (this.spinCooldownTimer > 0) this.spinCooldownTimer = Math.max(0, this.spinCooldownTimer - dt);
     if (this.landAnimTimer > 0) this.landAnimTimer = Math.max(0, this.landAnimTimer - dt);
     if (this.rollMomentumTimer > 0) this.rollMomentumTimer = Math.max(0, this.rollMomentumTimer - dt);
+    if (this.wallJumpLockTimer > 0) this.wallJumpLockTimer = Math.max(0, this.wallJumpLockTimer - dt);
+    if (this.wallCoyoteTimer > 0) this.wallCoyoteTimer = Math.max(0, this.wallCoyoteTimer - dt);
 
     if (player.spinTimer > 0) {
       player.spinTimer = Math.max(0, player.spinTimer - dt);
@@ -211,12 +227,10 @@ export class PlayerPhysics {
       this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     }
 
-    // Carry delta from moving platform & conveyor velocity
+    // Carry delta from moving platform & conveyor velocity (XY only)
     let carryX = 0;
     let carryY = 0;
-    let carryZ = 0;
     let convX = 0;
-    let convZ = 0;
     if (wasGrounded && this.lastGroundedPlatformId) {
       for (let i = 0; i < colliders.length; i++) {
         const b = colliders[i];
@@ -225,11 +239,9 @@ export class PlayerPhysics {
           if (b.carryDelta) {
             carryX = b.carryDelta.x;
             carryY = b.carryDelta.y;
-            carryZ = b.carryDelta.z;
           }
           if (b.conveyorVel) {
             convX = b.conveyorVel.x;
-            convZ = b.conveyorVel.z;
           }
           break;
         }
@@ -238,7 +250,6 @@ export class PlayerPhysics {
 
     player.pos.x += carryX;
     player.pos.y += carryY;
-    player.pos.z += carryZ;
 
     // Spin Attack
     if (
@@ -252,8 +263,7 @@ export class PlayerPhysics {
       events.spinStarted = true;
     }
 
-    // Roll-Dash
-    const inputMag = Math.min(1, Math.hypot(worldMove.x, worldMove.z));
+    // Roll-Dash (DKC style, allowed on ground or within coyote window)
     if (
       allowActions &&
       input.rollPressed &&
@@ -262,15 +272,13 @@ export class PlayerPhysics {
       (wasGrounded || this.coyoteTimer > 0)
     ) {
       player.rollTimer = ROLL_DURATION;
-      this.rollMomentumTimer = ROLL_DURATION + 0.16;
-      if (inputMag > 0.15) {
-        this.rollDirX = worldMove.x / inputMag;
-        this.rollDirZ = worldMove.z / inputMag;
-        player.facingYaw = Math.atan2(this.rollDirX, this.rollDirZ);
+      this.rollMomentumTimer = ROLL_DURATION + 0.18;
+      if (Math.abs(moveX) > 0.12) {
+        this.rollDirX = moveX >= 0 ? 1 : -1;
       } else {
-        this.rollDirX = Math.sin(player.facingYaw);
-        this.rollDirZ = Math.cos(player.facingYaw);
+        this.rollDirX = player.facingYaw >= 0 ? 1 : -1;
       }
+      player.facingYaw = this.rollDirX > 0 ? Math.PI / 2 : -Math.PI / 2;
       events.rollStarted = true;
     }
 
@@ -283,15 +291,15 @@ export class PlayerPhysics {
     ) {
       player.groundPounding = true;
       player.tailGliding = false;
+      player.wallSliding = false;
       player.rollTimer = 0;
       this.groundPoundPauseTimer = GROUND_POUND_PAUSE;
-      player.vel.x *= 0.2;
-      player.vel.z *= 0.2;
+      player.vel.x *= 0.15;
       player.vel.y = 0;
       events.groundPoundStarted = true;
     }
 
-    // Horizontal movement
+    // Horizontal movement (razor-sharp 2.5D XY feel)
     if (player.groundPounding) {
       if (this.groundPoundPauseTimer > 0) {
         this.groundPoundPauseTimer = Math.max(0, this.groundPoundPauseTimer - dt);
@@ -299,32 +307,45 @@ export class PlayerPhysics {
       } else {
         player.vel.y = GROUND_POUND_VELOCITY;
       }
+    } else if (this.wallJumpLockTimer > 0) {
+      // Brief horizontal momentum hold after wall jump so shafts climb effortlessly
+      const airInfluence = moveX * 12 * dt;
+      player.vel.x = Math.max(
+        -WALL_JUMP_VEL_X * 1.08,
+        Math.min(WALL_JUMP_VEL_X * 1.08, player.vel.x + airInfluence)
+      );
     } else if (player.rollTimer > 0) {
       player.vel.x = this.rollDirX * ROLL_SPEED + convX;
-      player.vel.z = this.rollDirZ * ROLL_SPEED + convZ;
+      // Preserve roll-jump burst if rolling off a ledge
+      if (!wasGrounded) {
+        this.rollMomentumTimer = Math.max(this.rollMomentumTimer, 0.35);
+      }
     } else {
-      const bonusSpeed = this.rollMomentumTimer > 0 && !wasGrounded ? 2.6 : 0;
-      const targetSpeed = (RUN_SPEED + bonusSpeed) * inputMag;
-      const targetVx = inputMag > 0.02 ? (worldMove.x / inputMag) * targetSpeed : 0;
-      const targetVz = inputMag > 0.02 ? (worldMove.z / inputMag) * targetSpeed : 0;
+      const keepRollBurst = this.rollMomentumTimer > 0 && !wasGrounded;
+      const maxSpeed = keepRollBurst ? 16.0 : RUN_SPEED;
+      const targetVx = Math.abs(moveX) > 0.04 ? moveX * maxSpeed : 0;
 
-      const accel = wasGrounded ? 18.0 : player.tailGliding ? 10.0 : 12.0;
-      const decel = wasGrounded ? 20.0 : 5.5;
-      const rate = inputMag > 0.02 ? accel : decel;
+      let rate: number;
+      if (wasGrounded) {
+        rate = Math.abs(moveX) > 0.04 ? 22.0 : 26.0;
+      } else if (player.tailGliding) {
+        rate = Math.abs(moveX) > 0.04 ? 12.0 : 6.0;
+      } else if (keepRollBurst && Math.sign(moveX) === this.rollDirX) {
+        rate = 3.5;
+      } else {
+        rate = Math.abs(moveX) > 0.04 ? 15.0 : 6.5;
+      }
+
       const t = 1 - Math.exp(-rate * dt);
       player.vel.x += (targetVx + convX - player.vel.x) * t;
-      player.vel.z += (targetVz + convZ - player.vel.z) * t;
 
-      if (inputMag > 0.08 && !player.wallSliding) {
-        const desiredYaw = Math.atan2(worldMove.x, worldMove.z);
-        let diff = desiredYaw - player.facingYaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        player.facingYaw += diff * (1 - Math.exp(-16 * dt));
+      // Snap facing strictly left (-PI/2) or right (+PI/2)
+      if (Math.abs(moveX) > 0.08 && !player.wallSliding) {
+        player.facingYaw = moveX > 0 ? Math.PI / 2 : -Math.PI / 2;
       }
     }
 
-    // Jumping (normal + coyote + buffer + wall-jump + double jump)
+    // Jumping (normal + coyote + buffer + DKC roll-jump + wall-jump + double jump)
     if (this.jumpBufferTimer > 0 && !player.groundPounding) {
       if (this.coyoteTimer > 0) {
         player.vel.y = JUMP_VELOCITY;
@@ -332,20 +353,31 @@ export class PlayerPhysics {
         this.coyoteTimer = 0;
         this.jumpBufferTimer = 0;
         player.tailGliding = false;
-        if (player.rollTimer > 0) {
-          // Roll-jump preserves burst momentum!
-          player.vel.x = this.rollDirX * (ROLL_SPEED * 0.92);
-          player.vel.z = this.rollDirZ * (ROLL_SPEED * 0.92);
-          this.rollMomentumTimer = 0.55;
+        // DKC Roll-Jump: preserve ~16.0 horizontal speed!
+        if (player.rollTimer > 0 || this.rollMomentumTimer > 0) {
+          const dir =
+            player.rollTimer > 0
+              ? this.rollDirX
+              : Math.abs(player.vel.x) > 3
+              ? Math.sign(player.vel.x)
+              : this.rollDirX;
+          player.vel.x = dir * 16.0;
+          player.rollTimer = 0;
+          this.rollMomentumTimer = 0.58;
+          player.facingYaw = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
         }
         events.jumped = true;
-      } else if (player.wallSliding) {
-        player.vel.y = JUMP_VELOCITY * 0.98;
-        player.vel.x = player.wallNormalX * (RUN_SPEED * 1.1);
-        player.vel.z = player.wallNormalZ * (RUN_SPEED * 1.1);
-        player.facingYaw = Math.atan2(player.wallNormalX, player.wallNormalZ);
+      } else if (player.wallSliding || this.wallCoyoteTimer > 0) {
+        const wnx = player.wallSliding ? player.wallNormalX : this.lastWallNormalX;
+        const dir = wnx >= 0 ? 1 : -1;
+        player.vel.y = WALL_JUMP_VEL_Y;
+        player.vel.x = dir * WALL_JUMP_VEL_X;
+        player.facingYaw = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
         player.wallSliding = false;
         player.doubleJumpUsed = false;
+        player.tailGliding = false;
+        this.wallCoyoteTimer = 0;
+        this.wallJumpLockTimer = 0.13;
         this.jumpBufferTimer = 0;
         events.wallJumped = true;
       } else if (!player.doubleJumpUsed) {
@@ -361,11 +393,11 @@ export class PlayerPhysics {
     if (!player.groundPounding) {
       let grav = GRAVITY;
       if (player.vel.y > 0 && !input.jumpHeld) {
-        grav *= 1.85; // snappy short-hop release
+        grav *= 1.85; // crisp short-hop release
       }
       player.vel.y += grav * dt;
 
-      // Kitsune Tail Glide: hold Jump while falling after starting jump/double jump
+      // Kitsune Tail Glide
       if (!wasGrounded && player.vel.y < 0 && input.jumpHeld && allowActions && !player.wallSliding) {
         player.tailGliding = true;
         if (player.vel.y < TAIL_GLIDE_MAX_FALL) {
@@ -375,11 +407,11 @@ export class PlayerPhysics {
         player.tailGliding = false;
       }
 
-      if (player.wallSliding && player.vel.y < -3.6) {
-        player.vel.y = -3.6;
+      if (player.wallSliding && player.vel.y < WALL_SLIDE_MAX_FALL) {
+        player.vel.y = WALL_SLIDE_MAX_FALL;
       }
-      if (player.vel.y < -36) {
-        player.vel.y = -36;
+      if (player.vel.y < -38) {
+        player.vel.y = -38;
       }
     }
 
@@ -388,39 +420,39 @@ export class PlayerPhysics {
     }
     this.wasGliding = player.tailGliding;
 
-    // Resolve XZ movement against colliders
-    let hitWall = false;
-    let wallNx = 0;
-    let wallNz = 0;
-    let wallIsJumpable = false;
-
     const r = PLAYER_RADIUS;
     const h = PLAYER_HEIGHT;
+
+    // Resolve X movement against solid colliders (ignore one_way!)
+    let hitWall = false;
+    let wallNx = 0;
+    let wallIsJumpable = false;
 
     player.pos.x += player.vel.x * dt;
     for (let i = 0; i < colliders.length; i++) {
       const b = colliders[i];
       if (b.active === false) continue;
+      if (b.platformKind === 'one_way') continue;
+
       const minX = b.center.x - b.size.x * 0.5;
       const maxX = b.center.x + b.size.x * 0.5;
       const minY = b.center.y - b.size.y * 0.5;
       const maxY = b.center.y + b.size.y * 0.5;
+
+      // Ensure collider overlaps Z=0 gameplay plane
       const minZ = b.center.z - b.size.z * 0.5;
       const maxZ = b.center.z + b.size.z * 0.5;
+      if (maxZ < -0.5 || minZ > 0.5) continue;
 
-      // Vertical & Z overlap
-      if (player.pos.y + h <= minY + 0.08 || player.pos.y >= maxY - 0.12) continue;
-      if (player.pos.z + r <= minZ || player.pos.z - r >= maxZ) continue;
+      if (player.pos.y + h <= minY + 0.1 || player.pos.y >= maxY - 0.14) continue;
 
       if (player.pos.x + r > minX && player.pos.x - r < maxX) {
         if (player.vel.x > 0) {
           player.pos.x = minX - r;
           wallNx = -1;
-          wallNz = 0;
         } else if (player.vel.x < 0) {
           player.pos.x = maxX + r;
           wallNx = 1;
-          wallNz = 0;
         } else {
           const distLeft = Math.abs(player.pos.x + r - minX);
           const distRight = Math.abs(maxX - (player.pos.x - r));
@@ -431,52 +463,42 @@ export class PlayerPhysics {
             player.pos.x = maxX + r;
             wallNx = 1;
           }
-          wallNz = 0;
         }
         player.vel.x = 0;
         hitWall = true;
-        if (b.platformKind === 'wall_jump') wallIsJumpable = true;
+        if (
+          b.platformKind === 'wall_jump' ||
+          (b.kind === 'platform' &&
+            (b.platformKind === 'solid' || b.platformKind === 'phase_magenta' || b.platformKind === 'phase_cyan') &&
+            b.size.y >= 3.2)
+        ) {
+          wallIsJumpable = true;
+        }
       }
     }
 
-    player.pos.z += player.vel.z * dt;
-    for (let i = 0; i < colliders.length; i++) {
-      const b = colliders[i];
-      if (b.active === false) continue;
-      const minX = b.center.x - b.size.x * 0.5;
-      const maxX = b.center.x + b.size.x * 0.5;
-      const minY = b.center.y - b.size.y * 0.5;
-      const maxY = b.center.y + b.size.y * 0.5;
-      const minZ = b.center.z - b.size.z * 0.5;
-      const maxZ = b.center.z + b.size.z * 0.5;
-
-      if (player.pos.y + h <= minY + 0.08 || player.pos.y >= maxY - 0.12) continue;
-      if (player.pos.x + r <= minX || player.pos.x - r >= maxX) continue;
-
-      if (player.pos.z + r > minZ && player.pos.z - r < maxZ) {
-        if (player.vel.z > 0) {
-          player.pos.z = minZ - r;
-          wallNx = 0;
-          wallNz = -1;
-        } else if (player.vel.z < 0) {
-          player.pos.z = maxZ + r;
-          wallNx = 0;
-          wallNz = 1;
-        } else {
-          const distBack = Math.abs(player.pos.z + r - minZ);
-          const distFront = Math.abs(maxZ - (player.pos.z - r));
-          if (distBack < distFront) {
-            player.pos.z = minZ - r;
-            wallNz = -1;
-          } else {
-            player.pos.z = maxZ + r;
-            wallNz = 1;
-          }
-          wallNx = 0;
+    // Also allow sticky wall-slide proximity check when airborne & pressing into wall
+    if (!hitWall && !player.grounded && Math.abs(moveX) > 0.15) {
+      const probeDir = Math.sign(moveX);
+      const probeX = player.pos.x + probeDir * (r + 0.08);
+      for (let i = 0; i < colliders.length; i++) {
+        const b = colliders[i];
+        if (b.active === false || b.platformKind === 'one_way') continue;
+        const canWallJump =
+          b.platformKind === 'wall_jump' ||
+          (b.kind === 'platform' && b.platformKind === 'solid' && b.size.y >= 3.2);
+        if (!canWallJump) continue;
+        const minX = b.center.x - b.size.x * 0.5;
+        const maxX = b.center.x + b.size.x * 0.5;
+        const minY = b.center.y - b.size.y * 0.5;
+        const maxY = b.center.y + b.size.y * 0.5;
+        if (player.pos.y + h <= minY + 0.2 || player.pos.y >= maxY - 0.2) continue;
+        if (probeX >= minX && probeX <= maxX) {
+          hitWall = true;
+          wallIsJumpable = true;
+          wallNx = -probeDir;
+          break;
         }
-        player.vel.z = 0;
-        hitWall = true;
-        if (b.platformKind === 'wall_jump') wallIsJumpable = true;
       }
     }
 
@@ -492,25 +514,30 @@ export class PlayerPhysics {
     for (let i = 0; i < colliders.length; i++) {
       const b = colliders[i];
       if (b.active === false) continue;
+
+      const minZ = b.center.z - b.size.z * 0.5;
+      const maxZ = b.center.z + b.size.z * 0.5;
+      if (maxZ < -0.5 || minZ > 0.5) continue;
+
       const minX = b.center.x - b.size.x * 0.5;
       const maxX = b.center.x + b.size.x * 0.5;
       const minY = b.center.y - b.size.y * 0.5;
       const maxY = b.center.y + b.size.y * 0.5;
-      const minZ = b.center.z - b.size.z * 0.5;
-      const maxZ = b.center.z + b.size.z * 0.5;
 
-      // Shrink slightly for horizontal check so edges feel fair
+      // Slightly forgiving edge margin
       if (player.pos.x + r * 0.85 <= minX || player.pos.x - r * 0.85 >= maxX) continue;
-      if (player.pos.z + r * 0.85 <= minZ || player.pos.z - r * 0.85 >= maxZ) continue;
+
+      const isOneWay = b.platformKind === 'one_way';
 
       // Landing on top surface
-      if (player.vel.y <= 0 && prevY >= maxY - 0.35 && player.pos.y <= maxY) {
+      const landTolerance = isOneWay ? 0.26 : 0.36;
+      if (player.vel.y <= 0 && prevY >= maxY - landTolerance && player.pos.y <= maxY) {
         player.pos.y = maxY;
         events.landedOnBoxIds.push(b.id);
         b.onLand?.();
 
         if (b.platformKind === 'bouncy') {
-          player.vel.y = 21.5;
+          player.vel.y = input.jumpHeld ? 23.0 : 21.0;
           player.grounded = false;
           player.doubleJumpUsed = false;
           player.groundPounding = false;
@@ -537,8 +564,13 @@ export class PlayerPhysics {
           landedThisStep = true;
           landedPlatformId = b.id;
         }
-      } else if (player.vel.y > 0 && prevY + h <= minY + 0.35 && player.pos.y + h >= minY) {
-        // Head bonk underneath
+      } else if (
+        !isOneWay &&
+        player.vel.y > 0 &&
+        prevY + h <= minY + 0.34 &&
+        player.pos.y + h >= minY
+      ) {
+        // Head bonk underneath solid blocks & crates (pass straight through one_way!)
         player.pos.y = minY - h;
         player.vel.y = 0;
         events.bonkedBoxIds.push(b.id);
@@ -551,6 +583,8 @@ export class PlayerPhysics {
       player.doubleJumpUsed = false;
       player.tailGliding = false;
       player.wallSliding = false;
+      this.wallCoyoteTimer = 0;
+      this.wallJumpLockTimer = 0;
       this.lastGroundedPlatformId = landedPlatformId;
       events.activePlatformId = landedPlatformId;
       if (!wasGrounded) {
@@ -568,30 +602,36 @@ export class PlayerPhysics {
     }
 
     // Wall slide state
-    if (!player.grounded && hitWall && wallIsJumpable && player.vel.y < 0.5) {
+    if (!player.grounded && hitWall && wallIsJumpable && player.vel.y < 1.2) {
       player.wallSliding = true;
       player.wallNormalX = wallNx;
-      player.wallNormalZ = wallNz;
+      player.wallNormalZ = 0;
+      this.lastWallNormalX = wallNx;
+      this.wallCoyoteTimer = 0.11;
+      player.facingYaw = wallNx > 0 ? Math.PI / 2 : -Math.PI / 2;
       player.tailGliding = false;
     } else {
       player.wallSliding = false;
     }
 
-    // Vertical downward raycast for Crash 4 drop-shadow ring
+    // Final Z=0 safety lock
+    player.pos.z = 0;
+    player.vel.z = 0;
+
+    // Vertical downward raycast along Y for Crash 4 drop-shadow ring (includes one_way!)
     let bestY = -Infinity;
     for (let i = 0; i < colliders.length; i++) {
       const b = colliders[i];
       if (b.active === false) continue;
+      const minZ = b.center.z - b.size.z * 0.5;
+      const maxZ = b.center.z + b.size.z * 0.5;
+      if (maxZ < -0.5 || minZ > 0.5) continue;
       const minX = b.center.x - b.size.x * 0.5;
       const maxX = b.center.x + b.size.x * 0.5;
       const maxY = b.center.y + b.size.y * 0.5;
-      const minZ = b.center.z - b.size.z * 0.5;
-      const maxZ = b.center.z + b.size.z * 0.5;
       if (
-        player.pos.x >= minX - 0.15 &&
-        player.pos.x <= maxX + 0.15 &&
-        player.pos.z >= minZ - 0.15 &&
-        player.pos.z <= maxZ + 0.15 &&
+        player.pos.x >= minX - 0.18 &&
+        player.pos.x <= maxX + 0.18 &&
         maxY <= player.pos.y + 0.25 &&
         maxY > bestY
       ) {
@@ -606,8 +646,8 @@ export class PlayerPhysics {
       player.shadowValid = false;
     }
 
-    // Compute horizontal speed ratio & animation state
-    const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
+    // Speed ratio & animation state
+    const horizSpeed = Math.abs(player.vel.x);
     player.speedRatio = Math.min(1.5, horizSpeed / RUN_SPEED);
 
     if (player.spinTimer > 0) {
@@ -628,7 +668,7 @@ export class PlayerPhysics {
       }
     } else if (this.landAnimTimer > 0 && horizSpeed < 1.5) {
       player.anim = 'land';
-    } else if (horizSpeed > 6.2) {
+    } else if (horizSpeed > 6.4) {
       player.anim = 'run';
     } else if (horizSpeed > 0.45) {
       player.anim = 'walk';

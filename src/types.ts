@@ -1,21 +1,24 @@
-// Shared constants and strict contracts for Kitsune Rush 3D
+// Shared constants and strict contracts for Kitsune Rush 2.5D
 
-export const GRAVITY = -34;
-export const JUMP_VELOCITY = 14.5;
-export const DOUBLE_JUMP_VELOCITY = 13.5;
-export const TAIL_GLIDE_MAX_FALL = -3.2;
-export const WALK_SPEED = 6.0;
-export const RUN_SPEED = 10.5;
-export const ROLL_SPEED = 16.5;
-export const ROLL_DURATION = 0.42;
-export const GROUND_POUND_VELOCITY = -26;
-export const GROUND_POUND_PAUSE = 0.14;
-export const SPIN_DURATION = 0.38;
-export const SPIN_RADIUS = 1.65;
-export const SPIN_COOLDOWN = 0.12;
-export const PLAYER_RADIUS = 0.45;
+export const GRAVITY = -38;
+export const JUMP_VELOCITY = 15.8;
+export const DOUBLE_JUMP_VELOCITY = 14.2;
+export const TAIL_GLIDE_MAX_FALL = -3.0;
+export const WALK_SPEED = 6.5;
+export const RUN_SPEED = 11.4;
+export const ROLL_SPEED = 17.5;
+export const ROLL_DURATION = 0.40;
+export const WALL_SLIDE_MAX_FALL = -4.2;
+export const WALL_JUMP_VEL_X = 12.0;
+export const WALL_JUMP_VEL_Y = 15.2;
+export const GROUND_POUND_VELOCITY = -29;
+export const GROUND_POUND_PAUSE = 0.12;
+export const SPIN_DURATION = 0.36;
+export const SPIN_RADIUS = 1.75;
+export const SPIN_COOLDOWN = 0.10;
+export const PLAYER_RADIUS = 0.42;
 export const PLAYER_HEIGHT = 1.75;
-export const COYOTE_TIME = 0.13;
+export const COYOTE_TIME = 0.12;
 export const JUMP_BUFFER = 0.14;
 
 export interface Vec3 {
@@ -63,6 +66,7 @@ export type EnemyKind = 'slime' | 'spiky_beetle' | 'wisp' | 'magma_spinner';
 
 export type PlatformKind =
   | 'solid'
+  | 'one_way'
   | 'moving'
   | 'crumbling'
   | 'bouncy'
@@ -118,11 +122,13 @@ export interface CollectibleDef {
 export interface HazardDef {
   id: string;
   pos: Vec3;
-  kind: 'fire_bar' | 'lava_geyser' | 'spike_strip';
+  kind: 'fire_bar' | 'lava_geyser' | 'spike_strip' | 'saw_blade';
   radius?: number;
   speed?: number;
   period?: number;
   size?: Vec3;
+  moveOffset?: Vec3;
+  swingLength?: number;
 }
 
 export interface CameraZoneDef {
@@ -145,15 +151,20 @@ export interface BossConfig {
   arenaCenter: Vec3;
   arenaRadius: number;
   maxHp: number;
+  name: string;
+  worldId: 1 | 2 | 3 | 4 | 5;
 }
 
 export interface LevelDefinition {
   id: number;
+  world: 1 | 2 | 3 | 4 | 5;
+  stage: 1 | 2 | 3 | 4;
+  code: string;
   slug: string;
   name: string;
   subtitle: string;
   biome: BiomeId;
-  difficulty: 1 | 2 | 3 | 4 | 5;
+  difficulty: number;
   difficultyLabel: string;
   spawn: Vec3;
   goalPos: Vec3;
@@ -222,10 +233,12 @@ export interface PlayerState {
 
 export interface HudState {
   levelId: number;
+  levelCode: string;
   levelName: string;
   hp: number;
   maxHp: number;
   hasShield: boolean;
+  deaths: number;
   gems: number;
   totalGems: number;
   cratesBroken: number;
@@ -253,6 +266,7 @@ export interface LevelProgress {
   kiraComplete: boolean;
   starCrystals: [boolean, boolean, boolean];
   bestTimeSec: number | null;
+  bestDeaths: number | null;
 }
 
 export interface SaveData {
@@ -286,6 +300,7 @@ export type SfxName =
   | 'victory'
   | 'boss_hit'
   | 'ground_pound'
+  | 'wall_jump'
   | 'ui_select';
 
 export type TrackName =

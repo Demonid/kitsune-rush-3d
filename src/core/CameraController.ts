@@ -1,34 +1,38 @@
 import * as THREE from 'three';
 import type { CameraZoneDef, Vec3 } from '../types';
 
-const DEFAULT_OFFSET: Vec3 = { x: 0, y: 6.8, z: 12.2 };
-const DEFAULT_LOOK_AHEAD: Vec3 = { x: 0, y: 1.5, z: -2.5 };
+const SIDE_FOV = 38;
+const SIDE_Z = 15.0;
+const SIDE_Z_ZOOM_OUT = 19.5;
+const SIDE_Y_OFFSET = 2.3;
+const LOOK_Y_OFFSET = 1.2;
+const LOOK_AHEAD_X = 2.5;
+const VERTICAL_DEADZONE = 1.35;
 
 export class CameraController {
   public readonly camera: THREE.PerspectiveCamera;
-  private currentPos = new THREE.Vector3(0, 7, 14);
-  private currentLook = new THREE.Vector3(0, 1.5, 0);
-  private activeOffset = new THREE.Vector3(DEFAULT_OFFSET.x, DEFAULT_OFFSET.y, DEFAULT_OFFSET.z);
-  private activeLookAhead = new THREE.Vector3(DEFAULT_LOOK_AHEAD.x, DEFAULT_LOOK_AHEAD.y, DEFAULT_LOOK_AHEAD.z);
-  private activeMode: 'behind' | 'side' | 'angled' = 'behind';
+  private currentPos = new THREE.Vector3(0, 3.0, SIDE_Z);
+  private currentLook = new THREE.Vector3(2.2, 1.2, 0);
+  private anchorY = 0;
+  private facingDir = 1;
+  private smoothLookAheadX = LOOK_AHEAD_X;
+  private currentZ = SIDE_Z;
 
-  private orbitYaw = 0;
-  private orbitPitch = 0;
+  private peekX = 0;
+  private peekY = 0;
   private shakeTimer = 0;
   private shakeDuration = 0.001;
   private shakeIntensity = 0;
-  private baseFov = 58;
-  private targetFov = 58;
-  private currentFov = 58;
+  private baseFov = SIDE_FOV;
+  private targetFov = SIDE_FOV;
+  private currentFov = SIDE_FOV;
   private fovPunchTimer = 0;
 
   private tempDesiredPos = new THREE.Vector3();
   private tempDesiredLook = new THREE.Vector3();
-  private tempOffset = new THREE.Vector3();
-  private tempAxisY = new THREE.Vector3(0, 1, 0);
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.25, 420);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, Math.max(0.5, aspect), 0.35, 360);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
   }
@@ -39,64 +43,65 @@ export class CameraController {
   }
 
   public getOrbitYaw(): number {
-    return this.orbitYaw;
+    return 0;
   }
 
   public getMode(): 'behind' | 'side' | 'angled' {
-    return this.activeMode;
+    return 'side';
   }
 
   public addShake(intensity: number, duration: number): void {
     if (intensity >= this.shakeIntensity * (this.shakeTimer / Math.max(0.001, this.shakeDuration))) {
-      this.shakeIntensity = Math.min(1.6, intensity);
+      this.shakeIntensity = Math.min(1.4, intensity);
       this.shakeDuration = Math.max(0.05, duration);
       this.shakeTimer = this.shakeDuration;
     }
   }
 
   public punchFov(deltaFov: number, duration = 0.28): void {
-    this.targetFov = THREE.MathUtils.clamp(this.baseFov + deltaFov, 48, 78);
+    this.targetFov = THREE.MathUtils.clamp(this.baseFov + deltaFov, 33, 50);
     this.fovPunchTimer = Math.max(this.fovPunchTimer, duration);
   }
 
-  public snapTo(playerPos: Vec3, zones: CameraZoneDef[] = []): void {
-    const zone = this.findZone(playerPos, zones);
-    if (zone) {
-      this.activeOffset.set(zone.offset.x, zone.offset.y, zone.offset.z);
-      this.activeLookAhead.set(zone.lookAhead.x, zone.lookAhead.y, zone.lookAhead.z);
-      this.activeMode = zone.mode;
-    } else {
-      this.activeOffset.set(DEFAULT_OFFSET.x, DEFAULT_OFFSET.y, DEFAULT_OFFSET.z);
-      this.activeLookAhead.set(DEFAULT_LOOK_AHEAD.x, DEFAULT_LOOK_AHEAD.y, DEFAULT_LOOK_AHEAD.z);
-      this.activeMode = 'behind';
-    }
-    this.orbitYaw = 0;
-    this.orbitPitch = 0;
+  public snapTo(playerPos: Vec3, _zones: CameraZoneDef[] = []): void {
+    this.anchorY = playerPos.y;
+    this.facingDir = 1;
+    this.smoothLookAheadX = LOOK_AHEAD_X;
+    this.currentZ = SIDE_Z;
+    this.peekX = 0;
+    this.peekY = 0;
+    this.currentFov = SIDE_FOV;
+    this.targetFov = SIDE_FOV;
+    this.camera.fov = SIDE_FOV;
+    this.camera.updateProjectionMatrix();
+
     this.currentPos.set(
-      playerPos.x + this.activeOffset.x,
-      playerPos.y + this.activeOffset.y,
-      playerPos.z + this.activeOffset.z
+      playerPos.x + this.smoothLookAheadX * 0.72,
+      this.anchorY + SIDE_Y_OFFSET,
+      this.currentZ
     );
     this.currentLook.set(
-      playerPos.x + this.activeLookAhead.x,
-      playerPos.y + this.activeLookAhead.y,
-      playerPos.z + this.activeLookAhead.z
+      playerPos.x + this.smoothLookAheadX,
+      this.anchorY + LOOK_Y_OFFSET,
+      0
     );
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
   }
 
-  public updateShowcase(time: number, center: Vec3 = { x: 0, y: 1.4, z: 0 }): void {
-    const angle = Math.sin(time * 0.28) * 0.35;
-    const radius = 5.4;
-    const camX = center.x + Math.sin(angle) * radius;
+  public updateShowcase(time: number, center: Vec3 = { x: 0, y: 1.15, z: 0 }): void {
+    const angle = Math.sin(time * 0.24) * 0.24;
+    const radius = 5.85;
+    // Frame Kira comfortably on the RIGHT side so left Title card leaves diorama open
+    const targetOffsetX = -0.82;
+    const camX = center.x + targetOffsetX + Math.sin(angle) * radius;
     const camZ = center.z + Math.cos(angle) * radius;
-    const camY = center.y + 1.15 + Math.sin(time * 0.5) * 0.14;
+    const camY = center.y + 0.36 + Math.sin(time * 0.45) * 0.08;
 
     this.camera.position.set(camX, camY, camZ);
-    this.camera.lookAt(center.x, center.y + 0.1, center.z);
-    if (Math.abs(this.camera.fov - 42) > 0.1) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 42, 0.08);
+    this.camera.lookAt(center.x + targetOffsetX, center.y + 0.32, center.z);
+    if (Math.abs(this.camera.fov - 38) > 0.1) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 38, 0.12);
       this.camera.updateProjectionMatrix();
     }
   }
@@ -105,74 +110,64 @@ export class CameraController {
     dt: number,
     playerPos: Vec3,
     playerVel: Vec3,
-    zones: CameraZoneDef[],
+    _zones: CameraZoneDef[],
     camInputX: number,
     camInputY: number,
-    bossCenter?: Vec3 | null
+    bossCenter?: Vec3 | null,
+    zoomOut = false
   ): void {
-    const zone = this.findZone(playerPos, zones);
-    const targetOffset = zone ? zone.offset : DEFAULT_OFFSET;
-    const targetLook = zone ? zone.lookAhead : DEFAULT_LOOK_AHEAD;
-    this.activeMode = zone ? zone.mode : 'behind';
-
-    const zoneLerp = 1 - Math.exp(-dt * 4.5);
-    this.activeOffset.lerp(
-      this.tempOffset.set(targetOffset.x, targetOffset.y, targetOffset.z),
-      zoneLerp
-    );
-    this.activeLookAhead.lerp(
-      this.tempDesiredLook.set(targetLook.x, targetLook.y, targetLook.z),
-      zoneLerp
-    );
-
-    // Gentle Right Stick orbit around the zone default
-    if (Math.abs(camInputX) > 0.01) {
-      this.orbitYaw -= camInputX * dt * 2.1;
-      this.orbitYaw = THREE.MathUtils.clamp(this.orbitYaw, -1.15, 1.15);
-    } else if (this.activeMode !== 'side') {
-      // Gently relax back toward zero when moving forward
-      this.orbitYaw = THREE.MathUtils.lerp(this.orbitYaw, 0, 1 - Math.exp(-dt * 1.1));
+    // Update facing direction for horizontal look-ahead
+    if (playerVel.x > 0.8) {
+      this.facingDir = 1;
+    } else if (playerVel.x < -0.8) {
+      this.facingDir = -1;
     }
 
-    if (Math.abs(camInputY) > 0.01) {
-      this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch - camInputY * dt * 1.5, -0.35, 0.45);
-    } else {
-      this.orbitPitch = THREE.MathUtils.lerp(this.orbitPitch, 0, 1 - Math.exp(-dt * 0.9));
+    const desiredLookAhead =
+      this.facingDir * LOOK_AHEAD_X + THREE.MathUtils.clamp(playerVel.x * 0.12, -1.6, 1.6);
+    this.smoothLookAheadX = THREE.MathUtils.lerp(
+      this.smoothLookAheadX,
+      desiredLookAhead,
+      1 - Math.exp(-dt * 4.2)
+    );
+
+    // Gentle vertical deadzone so tiny hops don't jitter camera
+    const dy = playerPos.y - this.anchorY;
+    if (dy > VERTICAL_DEADZONE) {
+      this.anchorY = playerPos.y - VERTICAL_DEADZONE;
+    } else if (dy < -VERTICAL_DEADZONE) {
+      this.anchorY = playerPos.y + VERTICAL_DEADZONE;
     }
 
-    // Compute rotated offset
-    this.tempOffset.copy(this.activeOffset);
-    this.tempOffset.applyAxisAngle(this.tempAxisY, this.orbitYaw);
-    this.tempOffset.y += this.orbitPitch * 5.0;
+    // Optional subtle right-stick peek
+    const targetPeekX = THREE.MathUtils.clamp(camInputX * 2.8, -2.8, 2.8);
+    const targetPeekY = THREE.MathUtils.clamp(camInputY * 1.8, -1.8, 1.8);
+    const peekLerp = 1 - Math.exp(-dt * 6.5);
+    this.peekX = THREE.MathUtils.lerp(this.peekX, targetPeekX, peekLerp);
+    this.peekY = THREE.MathUtils.lerp(this.peekY, targetPeekY, peekLerp);
 
-    // Slight vertical stability when jumping
-    const velLeadX = THREE.MathUtils.clamp(playerVel.x * 0.14, -1.8, 1.8);
-    const velLeadZ = THREE.MathUtils.clamp(playerVel.z * 0.12, -2.0, 2.0);
+    // Smooth zoom out in Boss arenas or Blast Barrel flights
+    const targetZ = bossCenter || zoomOut ? SIDE_Z_ZOOM_OUT : SIDE_Z;
+    this.currentZ = THREE.MathUtils.lerp(this.currentZ, targetZ, 1 - Math.exp(-dt * 3.2));
 
-    this.tempDesiredPos.set(
-      playerPos.x + this.tempOffset.x + velLeadX * 0.4,
-      playerPos.y + this.tempOffset.y,
-      playerPos.z + this.tempOffset.z + velLeadZ * 0.3
-    );
+    let focusX = playerPos.x + this.smoothLookAheadX + this.peekX;
+    let focusY = this.anchorY + LOOK_Y_OFFSET + this.peekY;
+    let camPosX = playerPos.x + this.smoothLookAheadX * 0.8 + this.peekX;
+    let camPosY = this.anchorY + SIDE_Y_OFFSET + this.peekY * 0.65;
 
-    this.tempDesiredLook.set(
-      playerPos.x + this.activeLookAhead.x + velLeadX * 0.7,
-      playerPos.y + this.activeLookAhead.y,
-      playerPos.z + this.activeLookAhead.z + velLeadZ * 0.7
-    );
-
-    // Frame boss arena cleanly when fighting the boss
     if (bossCenter) {
-      this.tempDesiredLook.lerp(
-        new THREE.Vector3(bossCenter.x, bossCenter.y + 1.8, bossCenter.z),
-        0.32
-      );
-      this.tempDesiredPos.y += 1.6;
-      this.tempDesiredPos.z += 3.2;
+      // Frame the whole 2D boss arena clearly
+      focusX = THREE.MathUtils.lerp(playerPos.x, bossCenter.x, 0.56) + this.peekX * 0.4;
+      focusY = Math.max(bossCenter.y + 1.9, playerPos.y + 1.2) + this.peekY * 0.4;
+      camPosX = focusX;
+      camPosY = focusY + 1.25;
     }
 
-    const posAlpha = 1 - Math.exp(-dt * 8.2);
-    const lookAlpha = 1 - Math.exp(-dt * 11.0);
+    this.tempDesiredPos.set(camPosX, camPosY, this.currentZ);
+    this.tempDesiredLook.set(focusX, focusY, 0);
+
+    const posAlpha = 1 - Math.exp(-dt * 7.8);
+    const lookAlpha = 1 - Math.exp(-dt * 10.5);
     this.currentPos.lerp(this.tempDesiredPos, posAlpha);
     this.currentLook.lerp(this.tempDesiredLook, lookAlpha);
 
@@ -203,7 +198,7 @@ export class CameraController {
     } else {
       this.targetFov = this.baseFov;
     }
-    this.currentFov = THREE.MathUtils.lerp(this.currentFov, this.targetFov, 1 - Math.exp(-dt * 10));
+    this.currentFov = THREE.MathUtils.lerp(this.currentFov, this.targetFov, 1 - Math.exp(-dt * 9.5));
     if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
@@ -211,36 +206,9 @@ export class CameraController {
   }
 
   /**
-   * Transform 2D stick/keyboard input into world XZ movement aligned to camera.
+   * 2.5D side-scrolling move vector locked strictly to XY gameplay plane (Z = 0).
    */
-  public getWorldMoveVector(moveX: number, moveY: number): { x: number; z: number } {
-    const forward = new THREE.Vector3();
-    this.camera.getWorldDirection(forward);
-    forward.y = 0;
-    if (forward.lengthSq() < 0.0001) {
-      forward.set(0, 0, -1);
-    } else {
-      forward.normalize();
-    }
-    const right = new THREE.Vector3().crossVectors(forward, this.tempAxisY).normalize();
-    return {
-      x: right.x * moveX + forward.x * moveY,
-      z: right.z * moveX + forward.z * moveY,
-    };
-  }
-
-  private findZone(pos: Vec3, zones: CameraZoneDef[]): CameraZoneDef | null {
-    for (let i = 0; i < zones.length; i++) {
-      const z = zones[i];
-      if (
-        pos.x >= z.minX &&
-        pos.x <= z.maxX &&
-        pos.z >= z.minZ &&
-        pos.z <= z.maxZ
-      ) {
-        return z;
-      }
-    }
-    return null;
+  public getWorldMoveVector(moveX: number, _moveY: number): { x: number; z: number } {
+    return { x: moveX, z: 0 };
   }
 }

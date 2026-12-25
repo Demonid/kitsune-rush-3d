@@ -96,6 +96,15 @@ button:focus-visible {
   to { opacity: 1; }
 }
 
+.kr-respawn-flash {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(255, 250, 224, 0.96), rgba(255, 198, 120, 0.88));
+  opacity: 0;
+  pointer-events: none;
+  z-index: 40;
+}
+
 @media (max-width: 768px) {
   html {
     font-size: 13px;

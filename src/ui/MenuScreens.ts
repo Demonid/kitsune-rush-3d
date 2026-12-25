@@ -18,6 +18,7 @@ export interface MenuCallbacks {
 
 export interface LevelCompleteResult {
   levelId: number;
+  levelCode?: string;
   levelName: string;
   gems: number;
   totalGems: number;
@@ -28,24 +29,170 @@ export interface LevelCompleteResult {
   kiraComplete: boolean;
   starCrystals: [boolean, boolean, boolean];
   clearTimeSec: number;
+  deaths?: number;
   isFinalLevel?: boolean;
   hasNextLevel?: boolean;
 }
 
-const BIOME_COLORS: Record<BiomeId, { accent: string; bg: string; chip: string }> = {
-  amber_forest: { accent: '#f4a261', bg: '#2f4534', chip: 'Otoño Dorado' },
-  cascade_ruins: { accent: '#48cae4', bg: '#1e4854', chip: 'Selva Acuática' },
-  twilight_shrine: { accent: '#e07aff', bg: '#31204a', chip: 'Crepúsculo' },
-  volcanic_foundry: { accent: '#ff6b4a', bg: '#4a1d19', chip: 'Volcán Ardiente' },
-  starlight_citadel: { accent: '#ffd166', bg: '#1d2754', chip: 'Ciudadela Estelar' },
+interface WorldTheme {
+  id: 1 | 2 | 3 | 4 | 5;
+  shortName: string;
+  fullName: string;
+  biome: BiomeId;
+  accent: string;
+  accentSoft: string;
+  bgDark: string;
+  bgTop: string;
+  bgMid: string;
+  bgBot: string;
+  islandFill: string;
+  islandStroke: string;
+  pathColor: string;
+  decorSvg: string;
+}
+
+const WORLD_THEMES: Record<1 | 2 | 3 | 4 | 5, WorldTheme> = {
+  1: {
+    id: 1,
+    shortName: 'M1 Bosque Ámbar',
+    fullName: 'Mundo 1 • Bosque Ámbar',
+    biome: 'amber_forest',
+    accent: '#f4a261',
+    accentSoft: '#ffe1b5',
+    bgDark: '#2f4534',
+    bgTop: '#3e2d24',
+    bgMid: '#4f3a29',
+    bgBot: '#213328',
+    islandFill: '#3b6438',
+    islandStroke: '#f4a261',
+    pathColor: '#ffd166',
+    decorSvg: `
+      <circle cx="840" cy="88" r="46" fill="#ffbe76" opacity="0.22"/>
+      <circle cx="840" cy="88" r="28" fill="#ffd89e" opacity="0.45"/>
+      <g opacity="0.28" fill="#f4845f">
+        <path d="M120 120 l12 -14 l12 14 l-12 10 z"/>
+        <path d="M350 95 l9 -11 l9 11 l-9 8 z"/>
+        <path d="M620 140 l10 -12 l10 12 l-10 9 z"/>
+        <path d="M460 440 l11 -13 l11 13 l-11 9 z"/>
+      </g>
+      <g opacity="0.32" fill="#e76f51">
+        <rect x="822" y="136" width="8" height="38" rx="2"/>
+        <rect x="850" y="136" width="8" height="38" rx="2"/>
+        <rect x="812" y="134" width="56" height="7" rx="3"/>
+        <rect x="818" y="146" width="44" height="5" rx="2"/>
+      </g>
+    `,
+  },
+  2: {
+    id: 2,
+    shortName: 'M2 Cascada',
+    fullName: 'Mundo 2 • Ruinas de la Cascada',
+    biome: 'cascade_ruins',
+    accent: '#48cae4',
+    accentSoft: '#c2f4ff',
+    bgDark: '#1b4754',
+    bgTop: '#143c4c',
+    bgMid: '#1f5b6e',
+    bgBot: '#112a38',
+    islandFill: '#245e66',
+    islandStroke: '#6fdff4',
+    pathColor: '#90f1ff',
+    decorSvg: `
+      <rect x="260" y="0" width="22" height="520" fill="#7ce8ff" opacity="0.1"/>
+      <rect x="740" y="0" width="30" height="520" fill="#7ce8ff" opacity="0.09"/>
+      <g stroke="#90f1ff" stroke-width="2" opacity="0.22" fill="none">
+        <path d="M60 430 Q120 418 180 430 T300 430"/>
+        <path d="M640 445 Q710 432 780 445 T920 445"/>
+        <circle cx="150" cy="110" r="18"/>
+        <circle cx="150" cy="110" r="32" opacity="0.5"/>
+      </g>
+    `,
+  },
+  3: {
+    id: 3,
+    shortName: 'M3 Crepúsculo',
+    fullName: 'Mundo 3 • Santuario Crepuscular',
+    biome: 'twilight_shrine',
+    accent: '#e07aff',
+    accentSoft: '#f3d1ff',
+    bgDark: '#301d4d',
+    bgTop: '#24143e',
+    bgMid: '#432058',
+    bgBot: '#1a1230',
+    islandFill: '#3b245e',
+    islandStroke: '#ff70e4',
+    pathColor: '#67e8ff',
+    decorSvg: `
+      <circle cx="165" cy="96" r="42" fill="#ffd9a8" opacity="0.18"/>
+      <circle cx="165" cy="96" r="28" fill="#ffe8c4" opacity="0.45"/>
+      <circle cx="182" cy="88" r="24" fill="#24143e"/>
+      <g fill="#ff4fd8" opacity="0.24">
+        <circle cx="380" cy="110" r="6"/><circle cx="580" cy="88" r="5"/>
+        <circle cx="840" cy="145" r="7"/><circle cx="290" cy="430" r="5"/>
+      </g>
+      <g fill="#36e2ff" opacity="0.26">
+        <circle cx="490" cy="140" r="4"/><circle cx="720" cy="96" r="6"/>
+        <circle cx="670" cy="420" r="5"/><circle cx="900" cy="390" r="4"/>
+      </g>
+    `,
+  },
+  4: {
+    id: 4,
+    shortName: 'M4 Forja',
+    fullName: 'Mundo 4 • Forja Volcánica',
+    biome: 'volcanic_foundry',
+    accent: '#ff6b4a',
+    accentSoft: '#ffc8b8',
+    bgDark: '#4a1b17',
+    bgTop: '#2e1114',
+    bgMid: '#5c201a',
+    bgBot: '#290d0c',
+    islandFill: '#54241e',
+    islandStroke: '#ff8a5c',
+    pathColor: '#ffb703',
+    decorSvg: `
+      <ellipse cx="500" cy="520" rx="540" ry="90" fill="#ff5400" opacity="0.18"/>
+      <polygon points="80,520 185,320 290,520" fill="#2b1214" opacity="0.55"/>
+      <polygon points="710,520 825,295 940,520" fill="#2b1214" opacity="0.55"/>
+      <g fill="#ffbe0b" opacity="0.4">
+        <circle cx="190" cy="150" r="3.5"/><circle cx="430" cy="105" r="4"/>
+        <circle cx="610" cy="160" r="3"/><circle cx="810" cy="120" r="4.5"/>
+        <circle cx="520" cy="410" r="3.5"/><circle cx="310" cy="390" r="3"/>
+      </g>
+    `,
+  },
+  5: {
+    id: 5,
+    shortName: 'M5 Ciudadela',
+    fullName: 'Mundo 5 • Ciudadela Estelar',
+    biome: 'starlight_citadel',
+    accent: '#ffd166',
+    accentSoft: '#fff2b8',
+    bgDark: '#1c2654',
+    bgTop: '#0f1636',
+    bgMid: '#24316b',
+    bgBot: '#131838',
+    islandFill: '#243269',
+    islandStroke: '#ffd166',
+    pathColor: '#ffe07d',
+    decorSvg: `
+      <path d="M0 160 Q280 70 520 150 T1000 100" fill="none" stroke="#80edff" stroke-width="26" opacity="0.08"/>
+      <path d="M0 180 Q300 100 560 165 T1000 120" fill="none" stroke="#c77dff" stroke-width="18" opacity="0.09"/>
+      <g fill="#fff2b8" opacity="0.72">
+        <circle cx="110" cy="72" r="2.8"/><circle cx="240" cy="130" r="2"/>
+        <circle cx="410" cy="60" r="3.2"/><circle cx="560" cy="95" r="2.2"/>
+        <circle cx="710" cy="66" r="3"/><circle cx="880" cy="108" r="2.5"/>
+        <circle cx="160" cy="420" r="2.4"/><circle cx="850" cy="430" r="2.8"/>
+      </g>
+    `,
+  },
 };
 
-const NODE_POSITIONS = [
-  { x: 16, y: 68 },
-  { x: 33, y: 40 },
-  { x: 52, y: 62 },
-  { x: 70, y: 34 },
-  { x: 86, y: 56 },
+const WORLD_NODE_POSITIONS = [
+  { x: 16, y: 66 },
+  { x: 39, y: 38 },
+  { x: 63, y: 62 },
+  { x: 84, y: 34 },
 ];
 
 function formatTime(sec: number | null | undefined): string {
@@ -64,8 +211,30 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function worldOfLevel(lvl: LevelDefinition): 1 | 2 | 3 | 4 | 5 {
+  const w = lvl.world ?? Math.ceil(lvl.id / 4);
+  return Math.max(1, Math.min(5, w)) as 1 | 2 | 3 | 4 | 5;
+}
+
+function stageOfLevel(lvl: LevelDefinition): 1 | 2 | 3 | 4 {
+  const s = lvl.stage ?? (((lvl.id - 1) % 4) + 1);
+  return Math.max(1, Math.min(4, s)) as 1 | 2 | 3 | 4;
+}
+
+function codeOfLevel(lvl: LevelDefinition): string {
+  return lvl.code || `${worldOfLevel(lvl)}-${stageOfLevel(lvl)}`;
+}
+
+function difficultyColor(d: number): string {
+  if (d <= 3) return '#4ade80';
+  if (d <= 6) return '#fbbf24';
+  if (d <= 8) return '#fb7185';
+  return '#ff4d6d';
+}
+
 function ensureMenuStyles(): void {
-  if (document.getElementById(MENU_STYLE_ID)) return;
+  const existing = document.getElementById(MENU_STYLE_ID);
+  if (existing) existing.remove();
   const style = document.createElement('style');
   style.id = MENU_STYLE_ID;
   style.textContent = `
@@ -82,7 +251,7 @@ function ensureMenuStyles(): void {
       inset: 0;
       display: none;
       pointer-events: auto;
-      animation: krFadeIn 0.25s ease;
+      animation: krFadeIn 0.24s ease;
     }
     .kr-screen.is-active {
       display: flex;
@@ -92,32 +261,32 @@ function ensureMenuStyles(): void {
       to { opacity: 1; transform: scale(1); }
     }
     @keyframes krNodePulse {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 214, 102, 0.55), 0 8px 20px rgba(0,0,0,0.45); }
-      50% { box-shadow: 0 0 0 11px rgba(255, 214, 102, 0), 0 10px 24px rgba(0,0,0,0.55); }
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 214, 102, 0.62), 0 8px 22px rgba(0,0,0,0.48); }
+      50% { box-shadow: 0 0 0 13px rgba(255, 214, 102, 0), 0 10px 26px rgba(0,0,0,0.58); }
     }
     @keyframes krFloatSlow {
       0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-6px); }
+      50% { transform: translateY(-5px); }
     }
 
     .kr-panel {
-      background: linear-gradient(155deg, rgba(35, 48, 41, 0.86), rgba(26, 18, 26, 0.86));
-      border: 1.5px solid rgba(255, 214, 170, 0.38);
-      box-shadow: 0 22px 52px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 244, 228, 0.24);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
+      background: linear-gradient(155deg, rgba(42, 28, 30, 0.8), rgba(24, 17, 25, 0.82));
+      border: 1.5px solid rgba(255, 210, 168, 0.38);
+      box-shadow: 0 22px 52px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 244, 228, 0.24);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       border-radius: 24px;
     }
 
     .kr-btn {
       appearance: none;
-      border: 1.5px solid rgba(255, 224, 190, 0.38);
-      background: linear-gradient(145deg, rgba(58, 74, 63, 0.85), rgba(38, 28, 36, 0.88));
+      border: 1.5px solid rgba(255, 220, 186, 0.36);
+      background: linear-gradient(145deg, rgba(66, 46, 44, 0.82), rgba(40, 26, 32, 0.86));
       color: #fff6ed;
-      font-weight: 800;
-      font-size: 15px;
+      font-weight: 850;
+      font-size: 14px;
       letter-spacing: 0.6px;
-      padding: 12px 24px;
+      padding: 12px 22px;
       border-radius: 14px;
       cursor: pointer;
       transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, filter 0.16s ease;
@@ -131,45 +300,53 @@ function ensureMenuStyles(): void {
       outline: none;
       transform: translateY(-2px);
       border-color: #ffd166;
-      box-shadow: 0 10px 22px rgba(0, 0, 0, 0.36), 0 0 16px rgba(244, 162, 97, 0.35);
+      box-shadow: 0 10px 22px rgba(0, 0, 0, 0.38), 0 0 16px rgba(244, 162, 97, 0.35);
       filter: brightness(1.1);
     }
     .kr-btn:active {
       transform: translateY(0) scale(0.98);
     }
+    .kr-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      transform: none;
+      filter: none;
+    }
     .kr-btn-primary {
-      background: linear-gradient(135deg, #f7b267, #f4845f 55%, #e76f51);
+      background: linear-gradient(135deg, #ffd166, #f4845f 55%, #e86a82);
       color: #241008;
-      border-color: #fff0c2;
-      box-shadow: 0 10px 26px rgba(231, 111, 81, 0.45);
+      border-color: #fff2c8;
+      box-shadow: 0 10px 26px rgba(244, 132, 95, 0.48);
     }
     .kr-btn-primary:hover, .kr-btn-primary:focus-visible {
-      box-shadow: 0 14px 30px rgba(244, 162, 97, 0.6);
+      box-shadow: 0 14px 32px rgba(244, 162, 97, 0.65);
     }
     .kr-btn-ghost {
       background: rgba(255, 240, 224, 0.1);
-      border-color: rgba(255, 228, 198, 0.28);
+      border-color: rgba(255, 224, 194, 0.28);
       font-size: 13px;
-      padding: 9px 18px;
-    }
-    .kr-btn-danger {
-      background: linear-gradient(135deg, rgba(168, 42, 62, 0.85), rgba(110, 24, 38, 0.9));
-      border-color: rgba(255, 130, 145, 0.45);
+      padding: 9px 16px;
     }
 
-    /* ---- TITLE SCREEN ---- */
+    /* ---- TITLE SCREEN (Left Glass Card, Open Right Diorama) ---- */
     .kr-title-screen {
       flex-direction: column;
       justify-content: space-between;
       align-items: flex-start;
-      padding: clamp(22px, 5vw, 56px);
-      background: radial-gradient(circle at 72% 45%, rgba(244, 162, 97, 0.08) 0%, rgba(16, 12, 20, 0.56) 72%);
+      padding: clamp(20px, 4vw, 48px);
+      background: linear-gradient(90deg, rgba(18, 12, 16, 0.64) 0%, rgba(18, 12, 16, 0.22) 44%, rgba(18, 12, 16, 0.02) 72%);
       pointer-events: none;
     }
     .kr-title-top {
       width: 100%;
       display: flex;
-      justify-content: flex-end;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .kr-title-top-left, .kr-title-top-right {
+      display: flex;
       align-items: center;
       gap: 10px;
       pointer-events: auto;
@@ -178,24 +355,24 @@ function ensureMenuStyles(): void {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 7px 14px;
+      padding: 6px 14px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 800;
-      background: rgba(28, 36, 32, 0.78);
-      border: 1px solid rgba(255, 220, 180, 0.3);
-      backdrop-filter: blur(8px);
-      color: #ebd8c8;
+      background: rgba(34, 24, 26, 0.78);
+      border: 1px solid rgba(255, 214, 174, 0.32);
+      backdrop-filter: blur(10px);
+      color: #f0dfd0;
     }
     .kr-pad-dot {
       width: 9px;
       height: 9px;
       border-radius: 50%;
-      background: #8a7e7b;
+      background: #9a8b84;
     }
     .kr-pad-pill.is-connected {
-      border-color: rgba(94, 234, 132, 0.7);
-      color: #d9ffe4;
+      border-color: rgba(94, 234, 132, 0.75);
+      color: #ddffe7;
     }
     .kr-pad-pill.is-connected .kr-pad-dot {
       background: #4ade80;
@@ -203,122 +380,212 @@ function ensureMenuStyles(): void {
     }
 
     .kr-title-card {
-      max-width: 440px;
-      padding: 28px 30px;
+      max-width: 405px;
+      padding: 26px 28px;
       pointer-events: auto;
-      animation: krFloatSlow 5s ease-in-out infinite;
+      animation: krFloatSlow 5.2s ease-in-out infinite;
+      border-color: rgba(255, 214, 168, 0.44);
     }
     .kr-title-eyebrow {
       display: inline-block;
       font-size: 11px;
       font-weight: 900;
-      letter-spacing: 2px;
+      letter-spacing: 1.5px;
       text-transform: uppercase;
       color: #ffd166;
       background: rgba(244, 162, 97, 0.18);
-      border: 1px solid rgba(255, 209, 102, 0.4);
+      border: 1px solid rgba(255, 209, 102, 0.44);
       padding: 4px 12px;
       border-radius: 999px;
       margin-bottom: 12px;
     }
     .kr-title-logo {
       margin: 0;
-      font-size: clamp(36px, 5vw, 54px);
+      font-size: clamp(34px, 4.6vw, 50px);
       line-height: 0.96;
       font-weight: 950;
-      letter-spacing: 1px;
-      background: linear-gradient(180deg, #fff8e8 0%, #ffd166 48%, #f4845f 100%);
+      letter-spacing: 0.8px;
+      background: linear-gradient(180deg, #fff9ee 0%, #ffd166 48%, #f4845f 92%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5));
+      filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.48));
     }
     .kr-title-sub {
-      margin: 10px 0 22px;
+      margin: 10px 0 20px;
       font-size: 14px;
+      font-weight: 700;
       line-height: 1.45;
-      color: rgba(255, 238, 220, 0.85);
+      color: rgba(255, 238, 222, 0.9);
     }
     .kr-title-actions {
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 10px;
+    }
+    .kr-title-progress {
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 220, 186, 0.22);
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 800;
+      color: #ffe3bd;
     }
     .kr-title-footer {
       font-size: 12px;
-      color: rgba(255, 232, 204, 0.65);
-      background: rgba(20, 16, 20, 0.45);
-      padding: 6px 14px;
+      font-weight: 700;
+      color: rgba(255, 234, 212, 0.82);
+      background: rgba(24, 16, 20, 0.56);
+      border: 1px solid rgba(255, 214, 174, 0.2);
+      padding: 6px 15px;
       border-radius: 999px;
-      backdrop-filter: blur(6px);
+      backdrop-filter: blur(8px);
       pointer-events: auto;
     }
 
-    /* ---- WORLD MAP ---- */
+    /* ---- 20-LEVEL 5-WORLD ARCHIPELAGO MAP ---- */
     .kr-map-screen {
       flex-direction: column;
-      padding: 18px 22px;
-      gap: 14px;
-      background: radial-gradient(circle at 50% 40%, #1c5363 0%, #162b3a 55%, #121826 100%);
+      padding: 14px 18px;
+      gap: 12px;
+      background: radial-gradient(circle at 50% 35%, #224457 0%, #162233 58%, #101320 100%);
     }
     .kr-map-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 12px;
-      padding: 10px 18px;
+      gap: 10px;
+      padding: 9px 16px;
     }
     .kr-map-title-group h2 {
       margin: 0;
-      font-size: 22px;
-      font-weight: 900;
-      color: #ffe8c8;
+      font-size: 20px;
+      font-weight: 950;
+      color: #ffe9cf;
       letter-spacing: 0.7px;
     }
     .kr-map-title-group span {
       font-size: 12px;
-      color: rgba(255, 228, 198, 0.75);
+      font-weight: 700;
+      color: rgba(255, 228, 198, 0.78);
     }
     .kr-map-header-right {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .kr-toggle {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       cursor: pointer;
-      font-size: 13px;
-      font-weight: 800;
-      color: #ffe8cc;
-      background: rgba(255, 240, 224, 0.08);
-      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 850;
+      color: #fff2df;
+      background: linear-gradient(135deg, rgba(244, 162, 97, 0.2), rgba(232, 106, 130, 0.2));
+      padding: 7px 14px;
       border-radius: 999px;
-      border: 1px solid rgba(255, 214, 170, 0.3);
+      border: 1.5px solid rgba(255, 209, 102, 0.55);
+      transition: filter 0.16s ease, box-shadow 0.16s ease;
+    }
+    .kr-toggle:hover {
+      filter: brightness(1.12);
+      box-shadow: 0 0 14px rgba(244, 162, 97, 0.35);
     }
     .kr-toggle input {
-      accent-color: #f4a261;
+      accent-color: #ffd166;
       width: 16px;
       height: 16px;
       cursor: pointer;
+    }
+
+    /* World Selector Tabs */
+    .kr-world-tabs {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px;
+      overflow-x: auto;
+    }
+    .kr-world-tab-hint {
+      font-size: 10px;
+      font-weight: 900;
+      padding: 3px 8px;
+      border-radius: 7px;
+      background: rgba(255, 236, 214, 0.12);
+      border: 1px solid rgba(255, 214, 174, 0.3);
+      color: #ffe3bd;
+      flex-shrink: 0;
+    }
+    .kr-world-tab {
+      flex: 1 1 0;
+      min-width: 128px;
+      appearance: none;
+      cursor: pointer;
+      border: 1.5px solid rgba(255, 224, 194, 0.2);
+      background: rgba(18, 14, 22, 0.45);
+      color: rgba(255, 238, 220, 0.8);
+      border-radius: 14px;
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+    .kr-world-tab:hover {
+      transform: translateY(-2px);
+      border-color: var(--wt-accent, #ffd166);
+    }
+    .kr-world-tab.is-active {
+      background: linear-gradient(145deg, var(--wt-bg, #3a2b2a), rgba(20, 14, 24, 0.92));
+      border-color: var(--wt-accent, #ffd166);
+      color: #fff;
+      box-shadow: 0 0 18px color-mix(in srgb, var(--wt-accent, #ffd166) 36%, transparent);
+    }
+    .kr-wt-name {
+      font-size: 12px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+    .kr-wt-prog {
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--wt-accent, #ffd166);
+      letter-spacing: 0.4px;
     }
 
     .kr-map-body {
       flex: 1;
       min-height: 0;
       display: grid;
-      grid-template-columns: 1fr 330px;
-      gap: 16px;
+      grid-template-columns: 1fr 345px;
+      gap: 14px;
     }
     .kr-map-canvas {
       position: relative;
       overflow: hidden;
-      background: radial-gradient(circle at 25% 75%, rgba(244, 162, 97, 0.18), transparent 40%),
-                  radial-gradient(circle at 80% 30%, rgba(255, 209, 102, 0.18), transparent 45%),
-                  linear-gradient(180deg, #163b4f 0%, #1d5164 45%, #163547 100%);
+      transition: background 0.35s ease;
+    }
+    .kr-map-world-banner {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      z-index: 3;
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      background: rgba(16, 12, 20, 0.68);
+      border: 1px solid rgba(255, 224, 194, 0.34);
+      backdrop-filter: blur(8px);
+      pointer-events: none;
     }
     .kr-map-svg {
       position: absolute;
@@ -327,145 +594,223 @@ function ensureMenuStyles(): void {
       height: 100%;
       pointer-events: none;
     }
+    .kr-map-island {
+      position: absolute;
+      transform: translate(-50%, -22%);
+      width: 174px;
+      height: 76px;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 1;
+      box-shadow: 0 18px 0 rgba(0, 0, 0, 0.34), 0 26px 32px rgba(0, 0, 0, 0.42);
+    }
+    .kr-map-island.is-boss {
+      width: 198px;
+      height: 86px;
+    }
     .kr-map-node {
       position: absolute;
       transform: translate(-50%, -50%);
-      width: 68px;
-      height: 68px;
+      width: 78px;
+      height: 78px;
       border-radius: 50%;
-      border: 3px solid #fff2cc;
+      border: 3.5px solid #fff2cc;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       color: #fff;
-      font-weight: 900;
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      font-weight: 950;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
       transition: transform 0.2s cubic-bezier(0.22, 1.5, 0.36, 1), filter 0.2s ease;
+      z-index: 2;
+    }
+    .kr-map-node.is-boss {
+      width: 90px;
+      height: 90px;
+      border-color: #ffd166;
     }
     .kr-map-node:hover {
-      transform: translate(-50%, -56%) scale(1.08);
+      transform: translate(-50%, -56%) scale(1.09);
     }
     .kr-map-node.is-selected {
       transform: translate(-50%, -56%) scale(1.16);
       animation: krNodePulse 1.8s ease-in-out infinite;
     }
     .kr-map-node.is-locked {
-      filter: grayscale(0.8) brightness(0.62);
-      border-color: rgba(220, 210, 200, 0.45);
+      filter: grayscale(0.82) brightness(0.6);
+      border-color: rgba(220, 210, 200, 0.42);
     }
-    .kr-map-node-num {
-      font-size: 24px;
+    .kr-map-node-crown {
+      position: absolute;
+      top: -22px;
+      font-size: 22px;
+      filter: drop-shadow(0 3px 6px rgba(0,0,0,0.65));
+      pointer-events: none;
+    }
+    .kr-map-node-code {
+      font-size: 21px;
       line-height: 1;
-      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.72);
+    }
+    .kr-map-node-sub {
+      font-size: 10px;
+      opacity: 0.9;
+      margin-top: 2px;
+      letter-spacing: 0.4px;
     }
     .kr-map-node-lock {
       font-size: 16px;
+      line-height: 1;
+    }
+    .kr-map-node-code-dim {
+      font-size: 12px;
+      font-weight: 900;
+      margin-top: 3px;
+      opacity: 0.88;
+      letter-spacing: 0.4px;
+      color: #f3e8df;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
     }
     .kr-map-node-label {
       position: absolute;
-      top: 76px;
+      top: calc(100% + 10px);
       white-space: nowrap;
       font-size: 12px;
-      font-weight: 800;
-      padding: 3px 10px;
+      font-weight: 850;
+      padding: 4px 11px;
       border-radius: 999px;
-      background: rgba(18, 22, 26, 0.85);
-      border: 1px solid rgba(255, 224, 190, 0.3);
-      color: #fff3e4;
+      background: rgba(16, 14, 22, 0.88);
+      border: 1px solid rgba(255, 224, 194, 0.35);
+      color: #fff4e6;
       pointer-events: none;
     }
     .kr-map-node-badges {
       position: absolute;
-      top: -16px;
+      bottom: -11px;
       display: flex;
       gap: 3px;
-      font-size: 11px;
-      background: rgba(18, 16, 22, 0.8);
-      padding: 2px 6px;
+      font-size: 10px;
+      background: rgba(18, 14, 22, 0.92);
+      padding: 2px 7px;
       border-radius: 999px;
-      border: 1px solid rgba(255, 214, 130, 0.4);
+      border: 1px solid rgba(255, 214, 130, 0.5);
       pointer-events: none;
     }
 
+    /* Preview Card */
     .kr-map-preview {
-      padding: 20px;
+      padding: 18px 20px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 14px;
+      gap: 12px;
+      overflow-y: auto;
     }
     .kr-preview-biome {
       display: inline-block;
       font-size: 11px;
-      font-weight: 900;
-      letter-spacing: 1px;
+      font-weight: 950;
+      letter-spacing: 0.9px;
       text-transform: uppercase;
-      padding: 4px 10px;
+      padding: 4px 11px;
       border-radius: 999px;
       margin-bottom: 8px;
-      color: #1f1410;
+      color: #21120c;
     }
     .kr-preview-name {
       margin: 0;
-      font-size: 26px;
-      font-weight: 900;
+      font-size: 24px;
+      font-weight: 950;
       line-height: 1.1;
       color: #fff6ed;
     }
     .kr-preview-sub {
-      margin: 6px 0 14px;
+      margin: 5px 0 12px;
       font-size: 13px;
-      color: rgba(255, 232, 208, 0.78);
+      color: rgba(255, 232, 208, 0.82);
+      line-height: 1.38;
+    }
+    .kr-diff-wrap {
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 220, 186, 0.2);
+      border-radius: 12px;
+      padding: 8px 11px;
+      margin-bottom: 10px;
+    }
+    .kr-diff-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 850;
+      color: #ffe8cc;
+      margin-bottom: 6px;
+    }
+    .kr-diff-pips {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 4px;
+    }
+    .kr-diff-pip {
+      height: 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .kr-diff-pip.is-on {
+      box-shadow: 0 0 8px currentColor;
     }
     .kr-preview-meta {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 14px;
+      gap: 6px;
+      margin-bottom: 10px;
     }
     .kr-chip {
       font-size: 11px;
-      font-weight: 800;
-      padding: 4px 10px;
+      font-weight: 850;
+      padding: 3px 10px;
       border-radius: 999px;
       background: rgba(255, 240, 224, 0.12);
-      border: 1px solid rgba(255, 224, 190, 0.25);
-      color: #ffe8cc;
+      border: 1px solid rgba(255, 220, 186, 0.28);
+      color: #ffe9cf;
     }
     .kr-preview-stats {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-bottom: 12px;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+      margin-bottom: 10px;
     }
     .kr-stat-box {
       background: rgba(0, 0, 0, 0.28);
-      border: 1px solid rgba(255, 224, 190, 0.18);
+      border: 1px solid rgba(255, 220, 186, 0.18);
       border-radius: 12px;
-      padding: 9px 11px;
+      padding: 8px 9px;
+      text-align: center;
     }
     .kr-stat-label {
-      font-size: 10px;
+      font-size: 9px;
+      font-weight: 800;
       text-transform: uppercase;
-      letter-spacing: 0.7px;
-      color: rgba(255, 224, 190, 0.65);
+      letter-spacing: 0.6px;
+      color: rgba(255, 224, 190, 0.68);
     }
     .kr-stat-val {
-      font-size: 16px;
-      font-weight: 900;
+      font-size: 15px;
+      font-weight: 950;
       margin-top: 2px;
       color: #ffe8c8;
+      font-variant-numeric: tabular-nums;
     }
     .kr-preview-collectibles {
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      background: rgba(0, 0, 0, 0.25);
+      gap: 7px;
+      background: rgba(0, 0, 0, 0.26);
       border-radius: 14px;
       padding: 10px 12px;
-      border: 1px solid rgba(255, 224, 190, 0.16);
+      border: 1px solid rgba(255, 220, 186, 0.18);
       font-size: 12px;
     }
     .kr-coll-row {
@@ -490,51 +835,51 @@ function ensureMenuStyles(): void {
       color: #2f1606;
     }
 
-    /* ---- CENTERED MODALS (Pause, Controls, Level Complete, Game Over, Finale) ---- */
+    /* ---- CENTERED MODALS ---- */
     .kr-modal-screen {
       justify-content: center;
       align-items: center;
       padding: 20px;
-      background: rgba(14, 10, 18, 0.62);
-      backdrop-filter: blur(5px);
+      background: rgba(14, 10, 18, 0.64);
+      backdrop-filter: blur(6px);
     }
     .kr-modal-card {
-      width: min(720px, 94vw);
+      width: min(740px, 94vw);
       max-height: 92vh;
       overflow-y: auto;
-      padding: 26px 30px;
+      padding: 24px 28px;
     }
     .kr-modal-card.is-narrow {
-      width: min(490px, 92vw);
+      width: min(500px, 92vw);
     }
     .kr-modal-title {
       margin: 0 0 6px;
-      font-size: 30px;
+      font-size: 29px;
       font-weight: 950;
       text-align: center;
-      letter-spacing: 0.8px;
-      background: linear-gradient(180deg, #fff6e6, #ffd166 65%, #f4845f);
+      letter-spacing: 0.7px;
+      background: linear-gradient(180deg, #fff6e6, #ffd166 60%, #f4845f);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
     }
     .kr-modal-sub {
-      margin: 0 0 20px;
+      margin: 0 0 18px;
       text-align: center;
-      font-size: 14px;
-      color: rgba(255, 232, 208, 0.8);
+      font-size: 13px;
+      color: rgba(255, 232, 208, 0.84);
     }
 
     .kr-pause-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 20px;
+      gap: 18px;
       align-items: start;
     }
     .kr-pause-actions {
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 8px;
     }
     .kr-volume-box {
       background: rgba(0, 0, 0, 0.28);
@@ -583,8 +928,8 @@ function ensureMenuStyles(): void {
       display: flex;
       justify-content: space-between;
       gap: 8px;
-      padding: 3px 0;
-      border-bottom: 1px dashed rgba(255, 224, 190, 0.1);
+      padding: 3.5px 0;
+      border-bottom: 1px dashed rgba(255, 224, 190, 0.12);
     }
     .kr-ctrl-item:last-child { border-bottom: none; }
     .kr-ctrl-key {
@@ -597,24 +942,25 @@ function ensureMenuStyles(): void {
     .kr-results-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 12px;
-      margin-bottom: 18px;
+      gap: 11px;
+      margin-bottom: 16px;
     }
     .kr-result-tile {
       background: rgba(0, 0, 0, 0.3);
       border: 1px solid rgba(255, 224, 190, 0.22);
       border-radius: 16px;
-      padding: 14px;
+      padding: 13px;
       text-align: center;
     }
     .kr-result-tile .label {
-      font-size: 11px;
+      font-size: 10px;
+      font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.8px;
       color: rgba(255, 228, 198, 0.72);
     }
     .kr-result-tile .value {
-      font-size: 24px;
+      font-size: 22px;
       font-weight: 950;
       color: #fff6ed;
       margin-top: 4px;
@@ -622,7 +968,7 @@ function ensureMenuStyles(): void {
     .kr-result-badge {
       display: inline-block;
       margin-top: 6px;
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 900;
       padding: 2px 10px;
       border-radius: 999px;
@@ -637,10 +983,11 @@ function ensureMenuStyles(): void {
       margin-top: 10px;
     }
 
-    @media (max-width: 820px) {
+    @media (max-width: 880px) {
       .kr-map-body { grid-template-columns: 1fr; }
       .kr-pause-grid, .kr-controls-grid { grid-template-columns: 1fr; }
-      .kr-map-canvas { min-height: 290px; }
+      .kr-map-canvas { min-height: 280px; }
+      .kr-title-screen { background: rgba(18, 12, 16, 0.56); }
     }
   `;
   document.head.appendChild(style);
@@ -661,20 +1008,32 @@ export class MenuScreens {
 
   private currentLevels: LevelDefinition[] = [];
   private currentSave: SaveData | null = null;
+  private selectedWorld: 1 | 2 | 3 | 4 | 5 = 1;
   private selectedLevelId = 1;
   private mapActive = false;
   private gamepadConnected = false;
   private gamepadName = '';
   private returnToScreen: 'title' | 'none' = 'title';
 
+  // Xbox Gamepad polling while on World Map (LB/RB world switch, D-pad/stick nav, A launch, B back)
+  private padRafId: number | null = null;
+  private prevPadButtons: Record<string, boolean> = {};
+  private padNavCooldown = 0;
+
   private onKeyDown = (e: KeyboardEvent): void => {
     if (!this.mapActive || this.currentLevels.length === 0) return;
     if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
       e.preventDefault();
-      this.moveMapSelection(1);
+      this.moveStageSelection(1);
     } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
       e.preventDefault();
-      this.moveMapSelection(-1);
+      this.moveStageSelection(-1);
+    } else if (e.key === 'q' || e.key === 'Q' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+      e.preventDefault();
+      this.switchWorld(-1);
+    } else if (e.key === 'e' || e.key === 'E' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+      e.preventDefault();
+      this.switchWorld(1);
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       this.tryLaunchSelectedLevel();
@@ -731,7 +1090,7 @@ export class MenuScreens {
       const label = pill.querySelector('.kr-pad-label');
       if (label) {
         label.textContent = connected
-          ? `Mando Xbox conectado${name ? `: ${name.slice(0, 26)}` : ''}`
+          ? `Mando Xbox conectado${name ? `: ${name.slice(0, 24)}` : ''}`
           : 'Mando Xbox no detectado';
       }
     }
@@ -739,6 +1098,7 @@ export class MenuScreens {
 
   public hideAll(): void {
     this.mapActive = false;
+    this.stopPadLoop();
     [
       this.titleEl,
       this.mapEl,
@@ -759,37 +1119,45 @@ export class MenuScreens {
       0
     );
     const totalGemsBadges = Object.values(save.levels).filter((l) => l.allCratesGem).length;
+    const totalLevelsMax = Math.max(20, this.currentLevels.length);
+    const totalCrystalsMax = totalLevelsMax * 3;
 
     this.titleEl.innerHTML = `
       <div class="kr-title-top">
-        <div class="kr-pad-pill ${this.gamepadConnected ? 'is-connected' : ''}">
-          <span class="kr-pad-dot"></span>
-          <span class="kr-pad-label">${
-            this.gamepadConnected
-              ? `Mando Xbox conectado${this.gamepadName ? `: ${escapeHtml(this.gamepadName.slice(0, 26))}` : ''}`
-              : 'Mando Xbox no detectado'
-          }</span>
+        <div class="kr-title-top-left">
+          <div class="kr-pad-pill ${this.gamepadConnected ? 'is-connected' : ''}">
+            <span class="kr-pad-dot"></span>
+            <span class="kr-pad-label">${
+              this.gamepadConnected
+                ? `Mando Xbox conectado${this.gamepadName ? `: ${escapeHtml(this.gamepadName.slice(0, 24))}` : ''}`
+                : 'Mando Xbox no detectado'
+            }</span>
+          </div>
         </div>
-        <button class="kr-btn kr-btn-ghost" data-act="mute" title="Silenciar audio">
-          ${save.muted ? '🔇' : '🔊'} ${save.muted ? 'Silencio' : 'Audio'}
-        </button>
+        <div class="kr-title-top-right">
+          <button class="kr-btn kr-btn-ghost" data-act="mute" title="Silenciar audio">
+            ${save.muted ? '🔇' : '🔊'} ${save.muted ? 'Silencio' : 'Audio'}
+          </button>
+        </div>
       </div>
 
       <div class="kr-panel kr-title-card">
-        <span class="kr-title-eyebrow">Aventura 3D • Edición Kitsune</span>
-        <h1 class="kr-title-logo">KITSUNE<br/>RUSH 3D</h1>
-        <p class="kr-title-sub">
-          Acompaña a Kira a través de 5 mundos mágicos, destruye cajas, domina los barriles cañón y desafía a Lord Kitsunebi.
-        </p>
+        <span class="kr-title-eyebrow">Edición Kitsune • 2.5D</span>
+        <h1 class="kr-title-logo">KITSUNE<br/>RUSH 2.5D</h1>
+        <p class="kr-title-sub">Plataformero 3D • 20 Niveles • 5 Jefes</p>
         <div class="kr-title-actions">
           <button class="kr-btn kr-btn-primary" data-act="play">▶ JUGAR</button>
           <button class="kr-btn" data-act="map">🗺 MAPA DE MUNDOS</button>
           <button class="kr-btn kr-btn-ghost" data-act="controls">🎮 CONTROLES</button>
         </div>
+        <div class="kr-title-progress">
+          <span>✦ ${totalCrystals}/${totalCrystalsMax} Cristales</span>
+          <span>💎 ${totalGemsBadges}/${totalLevelsMax} Gemas</span>
+        </div>
       </div>
 
       <div class="kr-title-footer">
-        Progreso: ${totalCrystals}/15 Cristales Estelares • ${totalGemsBadges}/5 Gemas de Cajas
+        Mando Xbox Plug & Play • Teclado completo • Salto de Pared y Rodar-Salto
       </div>
     `;
 
@@ -827,30 +1195,161 @@ export class MenuScreens {
     this.currentSave = save;
     this.mapActive = true;
 
-    if (!levels.some((l) => l.id === this.selectedLevelId)) {
-      this.selectedLevelId = Math.min(save.unlockedLevel || 1, levels[levels.length - 1]?.id ?? 1);
+    const existing = levels.find((l) => l.id === this.selectedLevelId);
+    if (existing) {
+      this.selectedWorld = worldOfLevel(existing);
+    } else {
+      const fallback =
+        levels.find((l) => l.id === save.unlockedLevel) ??
+        levels[0];
+      if (fallback) {
+        this.selectedLevelId = fallback.id;
+        this.selectedWorld = worldOfLevel(fallback);
+      }
     }
+
+    this.renderWorldMapShell();
+    this.mapEl.classList.add('is-active');
+    this.startPadLoop();
+  }
+
+  private renderWorldMapShell(): void {
+    const levels = this.currentLevels;
+    const save = this.currentSave;
+    if (!save || levels.length === 0) return;
 
     const totalCrystals = levels.reduce(
       (sum, l) => sum + (save.levels[l.id]?.starCrystals.filter(Boolean).length ?? 0),
       0
     );
+    const totalGems = levels.reduce(
+      (sum, l) => sum + (save.levels[l.id]?.allCratesGem ? 1 : 0),
+      0
+    );
 
-    const pathPoints = levels
+    const worldIds: Array<1 | 2 | 3 | 4 | 5> = [1, 2, 3, 4, 5];
+    const tabsHtml = worldIds
+      .map((wid) => {
+        const theme = WORLD_THEMES[wid];
+        const wLevels = levels.filter((l) => worldOfLevel(l) === wid);
+        const doneCount = wLevels.filter((l) => save.levels[l.id]?.completed).length;
+        const active = this.selectedWorld === wid;
+        return `
+          <button
+            class="kr-world-tab ${active ? 'is-active' : ''}"
+            style="--wt-accent:${theme.accent}; --wt-bg:${theme.bgDark}"
+            data-world-tab="${wid}"
+          >
+            <span class="kr-wt-name">${escapeHtml(theme.shortName)}</span>
+            <span class="kr-wt-prog">${doneCount}/${wLevels.length || 4} completados</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    this.mapEl.innerHTML = `
+      <div class="kr-panel kr-map-header">
+        <div class="kr-map-title-group">
+          <h2>ARCHIPIÉLAGO KITSUNE</h2>
+          <span>${levels.length} Niveles • ${totalCrystals}/${levels.length * 3} Cristales • ${totalGems}/${levels.length} Gemas</span>
+        </div>
+        <div class="kr-map-header-right">
+          <label class="kr-toggle">
+            <input type="checkbox" data-act="unlock-all" ${save.unlockAll ? 'checked' : ''} />
+            <span>Modo Libre (Desbloquear ${levels.length} Niveles)</span>
+          </label>
+          <button class="kr-btn kr-btn-ghost" data-act="back-title">← Título</button>
+        </div>
+      </div>
+
+      <div class="kr-panel kr-world-tabs">
+        <span class="kr-world-tab-hint">Q / LB</span>
+        ${tabsHtml}
+        <span class="kr-world-tab-hint">E / RB</span>
+      </div>
+
+      <div class="kr-map-body">
+        <div class="kr-panel kr-map-canvas"></div>
+        <aside class="kr-panel kr-map-preview"></aside>
+      </div>
+    `;
+
+    this.mapEl.querySelectorAll('[data-world-tab]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const wid = Number(tab.getAttribute('data-world-tab')) as 1 | 2 | 3 | 4 | 5;
+        if (wid === this.selectedWorld) return;
+        this.selectedWorld = wid;
+        const wLevels = this.currentLevels.filter((l) => worldOfLevel(l) === wid);
+        if (wLevels.length > 0) this.selectedLevelId = wLevels[0].id;
+        this.callbacks.onUiSelect?.();
+        this.updateWorldMapContent();
+      });
+    });
+
+    this.mapEl.querySelector('[data-act="unlock-all"]')?.addEventListener('change', (e) => {
+      const checked = (e.target as HTMLInputElement).checked;
+      save.unlockAll = checked;
+      this.callbacks.onUiSelect?.();
+      this.callbacks.onToggleUnlockAll?.(checked);
+      this.updateWorldMapContent();
+    });
+
+    this.mapEl.querySelector('[data-act="back-title"]')?.addEventListener('click', () => {
+      this.callbacks.onUiSelect?.();
+      this.callbacks.onBackToTitle?.();
+      this.showTitle(save);
+    });
+
+    this.updateWorldMapContent();
+  }
+
+  private updateWorldMapContent(): void {
+    const save = this.currentSave;
+    const canvas = this.mapEl.querySelector<HTMLDivElement>('.kr-map-canvas');
+    if (!save || !canvas) return;
+
+    // Update active tab styling
+    this.mapEl.querySelectorAll('[data-world-tab]').forEach((tab) => {
+      const wid = Number(tab.getAttribute('data-world-tab'));
+      tab.classList.toggle('is-active', wid === this.selectedWorld);
+    });
+
+    const theme = WORLD_THEMES[this.selectedWorld];
+    const wLevels = this.currentLevels
+      .filter((l) => worldOfLevel(l) === this.selectedWorld)
+      .sort((a, b) => a.id - b.id);
+
+    if (wLevels.length > 0 && !wLevels.some((l) => l.id === this.selectedLevelId)) {
+      this.selectedLevelId = wLevels[0].id;
+    }
+
+    canvas.style.background = `linear-gradient(180deg, ${theme.bgTop} 0%, ${theme.bgMid} 52%, ${theme.bgBot} 100%)`;
+
+    const points = wLevels
       .map((_, i) => {
-        const p = NODE_POSITIONS[i] ?? { x: 15 + i * 17, y: 50 };
+        const p = WORLD_NODE_POSITIONS[i] ?? { x: 18 + i * 22, y: 50 };
         return `${p.x * 10},${p.y * 5.2}`;
       })
       .join(' L ');
 
-    const nodesHtml = levels
+    const islandsHtml = wLevels
       .map((lvl, i) => {
-        const pos = NODE_POSITIONS[i] ?? { x: 15 + i * 17, y: 50 };
+        const p = WORLD_NODE_POSITIONS[i] ?? { x: 18 + i * 22, y: 50 };
+        const isBoss = Boolean(lvl.hasBoss) || stageOfLevel(lvl) === 4;
+        return `<div class="kr-map-island ${isBoss ? 'is-boss' : ''}" style="left:${p.x}%; top:${p.y}%; background: radial-gradient(ellipse at 50% 35%, ${theme.islandFill}, ${theme.bgDark}); border: 3.5px solid ${theme.islandStroke};"></div>`;
+      })
+      .join('');
+
+    const nodesHtml = wLevels
+      .map((lvl, i) => {
+        const pos = WORLD_NODE_POSITIONS[i] ?? { x: 18 + i * 22, y: 50 };
         const unlocked = save.unlockAll || lvl.id <= save.unlockedLevel;
         const prog = save.levels[lvl.id];
-        const biome = BIOME_COLORS[lvl.biome];
         const isSelected = lvl.id === this.selectedLevelId;
+        const isBoss = Boolean(lvl.hasBoss) || stageOfLevel(lvl) === 4;
+        const code = codeOfLevel(lvl);
         const badges = [
+          prog?.completed ? '✓' : '',
           prog?.allCratesGem ? '💎' : '',
           prog?.kiraComplete ? '★' : '',
           prog?.starCrystals?.every(Boolean) ? '✦' : '',
@@ -860,64 +1359,40 @@ export class MenuScreens {
 
         return `
           <button
-            class="kr-map-node ${isSelected ? 'is-selected' : ''} ${unlocked ? '' : 'is-locked'}"
-            style="left:${pos.x}%; top:${pos.y}%; background: radial-gradient(circle at 35% 30%, ${biome.accent}, ${biome.bg});"
+            class="kr-map-node ${isSelected ? 'is-selected' : ''} ${unlocked ? '' : 'is-locked'} ${isBoss ? 'is-boss' : ''}"
+            style="left:${pos.x}%; top:${pos.y}%; background: radial-gradient(circle at 32% 28%, ${theme.accent}, ${theme.bgDark});"
             data-level-id="${lvl.id}"
-            title="${escapeHtml(lvl.name)}"
+            title="${escapeHtml(code + ' ' + lvl.name)}"
           >
+            ${isBoss ? `<span class="kr-map-node-crown">👑</span>` : ''}
+            ${
+              unlocked
+                ? `<span class="kr-map-node-code">${escapeHtml(code)}</span><span class="kr-map-node-sub">${isBoss ? 'JEFE' : 'ETAPA'}</span>`
+                : `<span class="kr-map-node-lock">🔒</span><span class="kr-map-node-code-dim">${escapeHtml(code)}</span>`
+            }
             ${badges ? `<span class="kr-map-node-badges">${badges}</span>` : ''}
-            ${unlocked ? `<span class="kr-map-node-num">${lvl.id}</span>` : `<span class="kr-map-node-lock">🔒</span>`}
             <span class="kr-map-node-label">${escapeHtml(lvl.name)}</span>
           </button>
         `;
       })
       .join('');
 
-    this.mapEl.innerHTML = `
-      <div class="kr-panel kr-map-header">
-        <div class="kr-map-title-group">
-          <h2>MAPA DE MUNDOS</h2>
-          <span>Archipiélago Kitsune • ${totalCrystals}/${levels.length * 3} Cristales Estelares</span>
-        </div>
-        <div class="kr-map-header-right">
-          <label class="kr-toggle">
-            <input type="checkbox" data-act="unlock-all" ${save.unlockAll ? 'checked' : ''} />
-            <span>Modo Libre (Desbloquear Todos)</span>
-          </label>
-          <button class="kr-btn kr-btn-ghost" data-act="back-title">← Título</button>
-        </div>
+    canvas.innerHTML = `
+      <div class="kr-map-world-banner" style="color:${theme.accentSoft}; border-color:${theme.accent}">
+        ${escapeHtml(theme.fullName)}
       </div>
-
-      <div class="kr-map-body">
-        <div class="kr-panel kr-map-canvas">
-          <svg class="kr-map-svg" viewBox="0 0 1000 520" preserveAspectRatio="none">
-            <!-- Stylized floating archipelago islands -->
-            <ellipse cx="160" cy="370" rx="115" ry="62" fill="#2f5236" stroke="#85b777" stroke-width="4" opacity="0.9"/>
-            <ellipse cx="330" cy="225" rx="110" ry="56" fill="#245864" stroke="#6ccad8" stroke-width="4" opacity="0.9"/>
-            <ellipse cx="520" cy="335" rx="120" ry="58" fill="#3a2858" stroke="#c388ff" stroke-width="4" opacity="0.9"/>
-            <ellipse cx="700" cy="195" rx="115" ry="58" fill="#5b2620" stroke="#ff865c" stroke-width="4" opacity="0.9"/>
-            <ellipse cx="860" cy="305" rx="112" ry="60" fill="#253064" stroke="#ffd166" stroke-width="4" opacity="0.95"/>
-
-            <!-- Golden winding path -->
-            <path d="M ${pathPoints}" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M ${pathPoints}" fill="none" stroke="#ffd166" stroke-width="8" stroke-dasharray="16 14" stroke-linecap="round" stroke-linejoin="round"/>
-
-            <!-- Sparkle stars -->
-            <circle cx="95" cy="90" r="3" fill="#ffe6a3" opacity="0.7"/>
-            <circle cx="445" cy="70" r="2.5" fill="#fff" opacity="0.6"/>
-            <circle cx="810" cy="80" r="3.5" fill="#ffd166" opacity="0.8"/>
-            <circle cx="910" cy="435" r="2.5" fill="#b8f2ff" opacity="0.7"/>
-          </svg>
-          ${nodesHtml}
-        </div>
-
-        <aside class="kr-panel kr-map-preview"></aside>
-      </div>
+      <svg class="kr-map-svg" viewBox="0 0 1000 520" preserveAspectRatio="xMidYMid slice">
+        ${theme.decorSvg}
+      </svg>
+      <svg class="kr-map-svg" viewBox="0 0 1000 520" preserveAspectRatio="none" style="z-index:1">
+        <path d="M ${points}" fill="none" stroke="rgba(0,0,0,0.48)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        <path d="M ${points}" fill="none" stroke="${theme.pathColor}" stroke-width="6" stroke-dasharray="14 12" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+      </svg>
+      ${islandsHtml}
+      ${nodesHtml}
     `;
 
-    this.renderMapPreview();
-
-    this.mapEl.querySelectorAll('.kr-map-node').forEach((node) => {
+    canvas.querySelectorAll('.kr-map-node').forEach((node) => {
       node.addEventListener('click', () => {
         const id = Number(node.getAttribute('data-level-id'));
         if (!Number.isFinite(id)) return;
@@ -926,7 +1401,7 @@ export class MenuScreens {
           this.tryLaunchSelectedLevel();
         } else {
           this.selectedLevelId = id;
-          this.mapEl.querySelectorAll('.kr-map-node').forEach((n) => {
+          canvas.querySelectorAll('.kr-map-node').forEach((n) => {
             n.classList.toggle('is-selected', Number(n.getAttribute('data-level-id')) === id);
           });
           this.renderMapPreview();
@@ -934,21 +1409,7 @@ export class MenuScreens {
       });
     });
 
-    this.mapEl.querySelector('[data-act="unlock-all"]')?.addEventListener('change', (e) => {
-      const checked = (e.target as HTMLInputElement).checked;
-      save.unlockAll = checked;
-      this.callbacks.onUiSelect?.();
-      this.callbacks.onToggleUnlockAll?.(checked);
-      this.showWorldMap(levels, save);
-    });
-
-    this.mapEl.querySelector('[data-act="back-title"]')?.addEventListener('click', () => {
-      this.callbacks.onUiSelect?.();
-      this.callbacks.onBackToTitle?.();
-      this.showTitle(save);
-    });
-
-    this.mapEl.classList.add('is-active');
+    this.renderMapPreview();
   }
 
   private renderMapPreview(): void {
@@ -959,19 +1420,36 @@ export class MenuScreens {
 
     const unlocked = this.currentSave.unlockAll || lvl.id <= this.currentSave.unlockedLevel;
     const prog = this.currentSave.levels[lvl.id];
-    const biome = BIOME_COLORS[lvl.biome];
+    const theme = WORLD_THEMES[worldOfLevel(lvl)];
+    const code = codeOfLevel(lvl);
+    const diff = Math.max(1, Math.min(10, Math.round(lvl.difficulty || 1)));
+    const dColor = difficultyColor(diff);
     const letters = ['K', 'I', 'R', 'A'];
+    const isBoss = Boolean(lvl.hasBoss) || stageOfLevel(lvl) === 4;
+
+    const pipsHtml = Array.from({ length: 10 }, (_, idx) => {
+      const on = idx < diff;
+      return `<span class="kr-diff-pip ${on ? 'is-on' : ''}" style="${on ? `background:${dColor}; color:${dColor}` : ''}"></span>`;
+    }).join('');
 
     previewEl.innerHTML = `
       <div>
-        <span class="kr-preview-biome" style="background:${biome.accent}">Nivel ${lvl.id} • ${biome.chip}</span>
+        <span class="kr-preview-biome" style="background:${theme.accent}">${escapeHtml(code)} • ${escapeHtml(theme.shortName.replace(/^M\d+\s*/, ''))}</span>
         <h3 class="kr-preview-name">${escapeHtml(lvl.name)}</h3>
         <p class="kr-preview-sub">${escapeHtml(lvl.subtitle)}</p>
 
+        <div class="kr-diff-wrap">
+          <div class="kr-diff-head">
+            <span>Dificultad: ${escapeHtml(lvl.difficultyLabel)}</span>
+            <span style="color:${dColor}">${diff}/10</span>
+          </div>
+          <div class="kr-diff-pips">${pipsHtml}</div>
+        </div>
+
         <div class="kr-preview-meta">
-          <span class="kr-chip">Dificultad: ${escapeHtml(lvl.difficultyLabel)}</span>
           ${lvl.hasPhaseShift ? `<span class="kr-chip" style="border-color:#ff4fd8;color:#ffc4f2">✦ Cambio de Fase</span>` : ''}
-          ${lvl.hasBoss ? `<span class="kr-chip" style="border-color:#ff6b6b;color:#ffc9c9">👑 Jefe Final</span>` : ''}
+          ${isBoss ? `<span class="kr-chip" style="border-color:#ffd166;color:#ffeaa8">👑 Jefe de Mundo</span>` : ''}
+          ${prog?.completed ? `<span class="kr-chip" style="border-color:#4ade80;color:#bbf7d0">✓ Completado</span>` : ''}
         </div>
 
         <div class="kr-preview-stats">
@@ -980,7 +1458,11 @@ export class MenuScreens {
             <div class="kr-stat-val">${formatTime(prog?.bestTimeSec)}</div>
           </div>
           <div class="kr-stat-box">
-            <div class="kr-stat-label">Récord Gemas</div>
+            <div class="kr-stat-label">Mejores Caídas</div>
+            <div class="kr-stat-val">${prog?.bestDeaths !== null && prog?.bestDeaths !== undefined ? `💀 ${prog.bestDeaths}` : '--'}</div>
+          </div>
+          <div class="kr-stat-box">
+            <div class="kr-stat-label">Gemas</div>
             <div class="kr-stat-val">💎 ${prog?.bestGems ?? 0}</div>
           </div>
         </div>
@@ -1005,10 +1487,10 @@ export class MenuScreens {
 
       <div>
         <button class="kr-btn ${unlocked ? 'kr-btn-primary' : ''}" style="width:100%" data-act="play-selected" ${unlocked ? '' : 'disabled'}>
-          ${unlocked ? `▶ JUGAR NIVEL ${lvl.id}` : '🔒 NIVEL BLOQUEADO'}
+          ${unlocked ? `▶ JUGAR ${escapeHtml(code)}` : '🔒 NIVEL BLOQUEADO'}
         </button>
-        <p style="margin:8px 0 0; font-size:11px; text-align:center; color:rgba(255,232,204,0.6)">
-          ← / → para elegir • Enter para jugar
+        <p style="margin:8px 0 0; font-size:11px; text-align:center; color:rgba(255,232,204,0.68)">
+          ←/→ etapa • Q/E o LB/RB mundo • Enter/A jugar • Esc volver
         </p>
       </div>
     `;
@@ -1018,16 +1500,31 @@ export class MenuScreens {
     });
   }
 
-  private moveMapSelection(dir: -1 | 1): void {
-    const idx = this.currentLevels.findIndex((l) => l.id === this.selectedLevelId);
-    if (idx === -1) return;
-    const nextIdx = (idx + dir + this.currentLevels.length) % this.currentLevels.length;
-    this.selectedLevelId = this.currentLevels[nextIdx].id;
+  private moveStageSelection(dir: -1 | 1): void {
+    const wLevels = this.currentLevels
+      .filter((l) => worldOfLevel(l) === this.selectedWorld)
+      .sort((a, b) => a.id - b.id);
+    if (wLevels.length === 0) return;
+
+    const idx = wLevels.findIndex((l) => l.id === this.selectedLevelId);
+    const nextIdx = (idx + dir + wLevels.length) % wLevels.length;
+    this.selectedLevelId = wLevels[nextIdx].id;
     this.callbacks.onUiSelect?.();
     this.mapEl.querySelectorAll('.kr-map-node').forEach((n) => {
       n.classList.toggle('is-selected', Number(n.getAttribute('data-level-id')) === this.selectedLevelId);
     });
     this.renderMapPreview();
+  }
+
+  private switchWorld(dir: -1 | 1): void {
+    const next = (((this.selectedWorld - 1 + dir) + 5) % 5) + 1;
+    this.selectedWorld = next as 1 | 2 | 3 | 4 | 5;
+    const wLevels = this.currentLevels
+      .filter((l) => worldOfLevel(l) === this.selectedWorld)
+      .sort((a, b) => a.id - b.id);
+    if (wLevels.length > 0) this.selectedLevelId = wLevels[0].id;
+    this.callbacks.onUiSelect?.();
+    this.updateWorldMapContent();
   }
 
   private tryLaunchSelectedLevel(): void {
@@ -1038,6 +1535,76 @@ export class MenuScreens {
     if (!unlocked) return;
     this.callbacks.onUiSelect?.();
     this.callbacks.onSelectLevel?.(lvl.id);
+  }
+
+  private startPadLoop(): void {
+    this.stopPadLoop();
+    let lastTs = performance.now();
+    const tick = (ts: number) => {
+      if (!this.mapActive) return;
+      const dt = Math.min(0.1, (ts - lastTs) / 1000);
+      lastTs = ts;
+      this.padNavCooldown = Math.max(0, this.padNavCooldown - dt);
+
+      try {
+        const pads = navigator.getGamepads?.() ?? [];
+        const pad = pads.find((p) => p && p.connected);
+        if (pad) {
+          const btn = (i: number) => Boolean(pad.buttons[i]?.pressed);
+          const edge = (key: string, pressed: boolean) => {
+            const was = Boolean(this.prevPadButtons[key]);
+            this.prevPadButtons[key] = pressed;
+            return pressed && !was;
+          };
+
+          if (edge('lb', btn(4))) this.switchWorld(-1);
+          if (edge('rb', btn(5))) this.switchWorld(1);
+          if (edge('dleft', btn(14))) this.moveStageSelection(-1);
+          if (edge('dright', btn(15))) this.moveStageSelection(1);
+          if (edge('dup', btn(12))) this.switchWorld(-1);
+          if (edge('ddown', btn(13))) this.switchWorld(1);
+
+          const ax = pad.axes[0] ?? 0;
+          const ay = pad.axes[1] ?? 0;
+          if (this.padNavCooldown <= 0) {
+            if (ax > 0.65) {
+              this.moveStageSelection(1);
+              this.padNavCooldown = 0.24;
+            } else if (ax < -0.65) {
+              this.moveStageSelection(-1);
+              this.padNavCooldown = 0.24;
+            } else if (ay > 0.72) {
+              this.switchWorld(1);
+              this.padNavCooldown = 0.28;
+            } else if (ay < -0.72) {
+              this.switchWorld(-1);
+              this.padNavCooldown = 0.28;
+            }
+          }
+
+          if (edge('a', btn(0))) this.tryLaunchSelectedLevel();
+          if (edge('b', btn(1))) {
+            this.callbacks.onUiSelect?.();
+            this.callbacks.onBackToTitle?.();
+            if (this.currentSave) this.showTitle(this.currentSave);
+            return;
+          }
+        }
+      } catch {
+        // Ignore Gamepad API restrictions
+      }
+
+      this.padRafId = requestAnimationFrame(tick);
+    };
+    this.padRafId = requestAnimationFrame(tick);
+  }
+
+  private stopPadLoop(): void {
+    if (this.padRafId !== null) {
+      cancelAnimationFrame(this.padRafId);
+      this.padRafId = null;
+    }
+    this.prevPadButtons = {};
   }
 
   public showPause(save: SaveData, inputMode: 'xbox' | 'keyboard' = 'keyboard'): void {
@@ -1127,8 +1694,8 @@ export class MenuScreens {
     this.hideAll();
     this.controlsEl.innerHTML = `
       <div class="kr-panel kr-modal-card">
-        <h2 class="kr-modal-title">CONTROLES</h2>
-        <p class="kr-modal-sub">Compatibilidad completa con mando Xbox (Plug & Play) y teclado</p>
+        <h2 class="kr-modal-title">CONTROLES 2.5D</h2>
+        <p class="kr-modal-sub">Mando Xbox (Plug & Play con vibración) y teclado listos para acción precisa</p>
         ${this.controlsCardHtml()}
         <div class="kr-row-actions" style="margin-top:18px">
           <button class="kr-btn kr-btn-primary" data-act="close">Entendido</button>
@@ -1150,16 +1717,18 @@ export class MenuScreens {
     this.hideAll();
     const letters = ['K', 'I', 'R', 'A'];
     const canNext = result.hasNextLevel !== false && !result.isFinalLevel;
+    const codeLabel = result.levelCode ? `${result.levelCode} — ` : `Nivel ${result.levelId} — `;
 
     this.completeEl.innerHTML = `
       <div class="kr-panel kr-modal-card is-narrow">
         <h2 class="kr-modal-title">¡NIVEL COMPLETADO!</h2>
-        <p class="kr-modal-sub">Nivel ${result.levelId} — ${escapeHtml(result.levelName)}</p>
+        <p class="kr-modal-sub">${escapeHtml(codeLabel)}${escapeHtml(result.levelName)}</p>
 
         <div class="kr-results-grid">
           <div class="kr-result-tile">
             <div class="label">Gemas</div>
             <div class="value">💎 ${result.gems}${result.totalGems > 0 ? `/${result.totalGems}` : ''}</div>
+            ${result.deaths !== undefined ? `<div class="label" style="margin-top:6px">Caídas: 💀 ${result.deaths}</div>` : ''}
           </div>
           <div class="kr-result-tile">
             <div class="label">Cajas Rotas</div>
@@ -1236,6 +1805,7 @@ export class MenuScreens {
     this.hideAll();
     this.currentSave = save;
     const entries = Object.values(save.levels);
+    const totalLevelsMax = Math.max(20, this.currentLevels.length);
     const totalGems = entries.reduce((s, l) => s + l.bestGems, 0);
     const cratesGems = entries.filter((l) => l.allCratesGem).length;
     const kiraSets = entries.filter((l) => l.kiraComplete).length;
@@ -1244,7 +1814,7 @@ export class MenuScreens {
     this.victoryEl.innerHTML = `
       <div class="kr-panel kr-modal-card is-narrow">
         <h2 class="kr-modal-title">¡VICTORIA FINAL!</h2>
-        <p class="kr-modal-sub">Has derrotado a Lord Kitsunebi y devuelto la luz a la Ciudadela Estelar.</p>
+        <p class="kr-modal-sub">Has conquistado los 20 niveles, derrotado a los 5 jefes y devuelto la luz a la Ciudadela Estelar.</p>
         <div class="kr-results-grid">
           <div class="kr-result-tile">
             <div class="label">Récord Gemas</div>
@@ -1252,15 +1822,15 @@ export class MenuScreens {
           </div>
           <div class="kr-result-tile">
             <div class="label">Cristales Estelares</div>
-            <div class="value">✦ ${crystals}/15</div>
+            <div class="value">✦ ${crystals}/${totalLevelsMax * 3}</div>
           </div>
           <div class="kr-result-tile">
             <div class="label">Gemas de Cajas</div>
-            <div class="value">📦 ${cratesGems}/5</div>
+            <div class="value">📦 ${cratesGems}/${totalLevelsMax}</div>
           </div>
           <div class="kr-result-tile">
             <div class="label">Sets K-I-R-A</div>
-            <div class="value">★ ${kiraSets}/5</div>
+            <div class="value">★ ${kiraSets}/${totalLevelsMax}</div>
           </div>
         </div>
         <div class="kr-row-actions">
@@ -1281,6 +1851,7 @@ export class MenuScreens {
   }
 
   public dispose(): void {
+    this.stopPadLoop();
     window.removeEventListener('keydown', this.onKeyDown);
     this.root.remove();
   }
@@ -1289,22 +1860,26 @@ export class MenuScreens {
     return `
       <div class="kr-controls-grid">
         <div class="kr-ctrl-col">
-          <h4>🎮 Mando Xbox</h4>
-          <div class="kr-ctrl-item"><span>Moverse / Cámara</span><span class="kr-ctrl-key">Stick Izq / Der</span></div>
+          <h4>🎮 Mando Xbox (2.5D)</h4>
+          <div class="kr-ctrl-item"><span>Correr Izquierda / Derecha</span><span class="kr-ctrl-key">Stick Izq / D-Pad</span></div>
           <div class="kr-ctrl-item"><span>Salto / Doble / Planeo</span><span class="kr-ctrl-key">A (mantener)</span></div>
+          <div class="kr-ctrl-item"><span>Salto de Pared (Wall-Jump)</span><span class="kr-ctrl-key">A junto a muro</span></div>
           <div class="kr-ctrl-item"><span>Ataque Giro</span><span class="kr-ctrl-key">X</span></div>
-          <div class="kr-ctrl-item"><span>Rodar / Golpe en picado</span><span class="kr-ctrl-key">B o RB</span></div>
+          <div class="kr-ctrl-item"><span>Rodar / Roll-Jump</span><span class="kr-ctrl-key">B o RB (+A)</span></div>
+          <div class="kr-ctrl-item"><span>Golpe en Picado</span><span class="kr-ctrl-key">↓+B / LT / RT</span></div>
           <div class="kr-ctrl-item"><span>Cambio de Fase</span><span class="kr-ctrl-key">Y o LB</span></div>
-          <div class="kr-ctrl-item"><span>Pausa / Checkpoint</span><span class="kr-ctrl-key">Start / Back</span></div>
+          <div class="kr-ctrl-item"><span>Pausa / Reinicio Checkpoint</span><span class="kr-ctrl-key">Start / Back</span></div>
         </div>
         <div class="kr-ctrl-col">
-          <h4>⌨️ Teclado</h4>
-          <div class="kr-ctrl-item"><span>Moverse</span><span class="kr-ctrl-key">WASD / Flechas</span></div>
+          <h4>⌨️ Teclado (2.5D)</h4>
+          <div class="kr-ctrl-item"><span>Correr Izquierda / Derecha</span><span class="kr-ctrl-key">A / D o ← / →</span></div>
           <div class="kr-ctrl-item"><span>Salto / Doble / Planeo</span><span class="kr-ctrl-key">Espacio</span></div>
+          <div class="kr-ctrl-item"><span>Salto de Pared (Wall-Jump)</span><span class="kr-ctrl-key">Espacio en muro</span></div>
           <div class="kr-ctrl-item"><span>Ataque Giro</span><span class="kr-ctrl-key">J / Z / Clic</span></div>
-          <div class="kr-ctrl-item"><span>Rodar / Golpe en picado</span><span class="kr-ctrl-key">Shift / C / Ctrl</span></div>
+          <div class="kr-ctrl-item"><span>Rodar / Roll-Jump</span><span class="kr-ctrl-key">Shift / K (+Espacio)</span></div>
+          <div class="kr-ctrl-item"><span>Golpe en Picado</span><span class="kr-ctrl-key">Ctrl / C / S aire</span></div>
           <div class="kr-ctrl-item"><span>Cambio de Fase</span><span class="kr-ctrl-key">E / Q</span></div>
-          <div class="kr-ctrl-item"><span>Pausa / Checkpoint</span><span class="kr-ctrl-key">Esc o P / R</span></div>
+          <div class="kr-ctrl-item"><span>Pausa / Reinicio Checkpoint</span><span class="kr-ctrl-key">Esc o P / R</span></div>
         </div>
       </div>
     `;

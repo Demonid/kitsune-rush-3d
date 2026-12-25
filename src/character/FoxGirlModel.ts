@@ -4,16 +4,18 @@ import { FoxGirlAnimator, type FoxGirlRig } from './FoxGirlAnimator';
 import { createFoxGirlTextures, type FaceExpression, type FoxGirlTextureSet } from './FoxGirlTextures';
 
 /**
- * Helper: create a subtle inverted-hull anime outline mesh around a geometry.
+ * Helper: whisper-soft warm-espresso inverted-hull rim ONLY for smooth closed
+ * convex shapes (head, torso, puffy sleeves, skirt, tail cushions, sneakers).
+ * Strictly capped <= 1.024 so silhouettes stay silky and clean with zero jagged spikes!
  */
-function addOutline(
+function addSoftRim(
   parent: THREE.Object3D,
   geometry: THREE.BufferGeometry,
   material: THREE.Material,
-  scale = 1.045,
+  scale = 1.02,
 ): THREE.Mesh {
   const m = new THREE.Mesh(geometry, material);
-  m.scale.setScalar(scale);
+  m.scale.setScalar(Math.min(scale, 1.024));
   m.castShadow = false;
   m.receiveShadow = false;
   parent.add(m);
@@ -21,28 +23,27 @@ function addOutline(
 }
 
 /**
- * Sculpted pleated mini-skirt geometry with real sinusoidal pleats along its rim
- * so light catches crisp anime folds from both behind and front.
+ * Smooth sculpted pleated mini-skirt geometry (high radial subdivision for crisp silky pleats).
  */
 function createPleatedSkirtGeometry(
   topR: number,
   botR: number,
   height: number,
   pleats = 16,
-  radialSegs = 64,
+  radialSegs = 80,
 ): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(topR, botR, height, radialSegs, 4, true);
+  const geo = new THREE.CylinderGeometry(topR, botR, height, radialSegs, 6, true);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    const t = Math.max(0, Math.min(1, (height * 0.5 - y) / height)); // 0 = waist, 1 = hem
+    const t = Math.max(0, Math.min(1, (height * 0.5 - y) / height));
     const ang = Math.atan2(z, x);
     const wave = Math.sin(ang * pleats) * 0.022 * (0.2 + 0.8 * t);
     const r = Math.hypot(x, z);
     if (r > 0.001) {
-      const flare = 1 + t * t * 0.09; // playful bell flare near hem
+      const flare = 1 + t * t * 0.10;
       const nr = r * flare + wave;
       pos.setX(i, (x / r) * nr);
       pos.setZ(i, (z / r) * nr);
@@ -53,116 +54,233 @@ function createPleatedSkirtGeometry(
 }
 
 /**
- * Tapered curved anime hair lock / strand panel with pointed feathered tip.
+ * Smooth parametric lofted anime hair ribbon with an elliptical cross-section
+ * tapering organically to a silky feathered point (zero boxy edges, zero sharp black spikes!).
+ * Pivoted cleanly at its root (y = 0) and extending downward (-Y).
  */
-function createHairLockGeometry(
-  widthTop: number,
+function createSmoothHairRibbon(
+  width: number,
   length: number,
   thickness: number,
-  curveBack = 0.06,
-  tipFlare = 0.04,
+  curveZ = 0.04,
+  flareX = 0.0,
+  tipCurlZ = 0.02,
+  uSegs = 12,
+  vSegs = 18,
 ): THREE.BufferGeometry {
-  const segsY = 7;
-  const geo = new THREE.BoxGeometry(widthTop, length, thickness, 2, segsY, 1);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let v = 0; v <= vSegs; v++) {
+    const t = v / vSegs; // 0 = root, 1 = silky tip
+    // Full rounded mid-upper body, gently tapering to a smooth pointed tip (never degenerate 0 radius)
+    const widthProfile =
+      t < 0.24
+        ? 0.88 + Math.sin((t / 0.24) * Math.PI * 0.5) * 0.26
+        : Math.max(0.028, Math.pow(1 - (t - 0.24) / 0.76, 0.82) * 1.14);
+    const thickProfile =
+      t < 0.2
+        ? 0.9 + t * 0.5
+        : Math.max(0.032, Math.pow(1 - (t - 0.2) / 0.8, 0.94));
+
+    const rx = width * 0.5 * widthProfile;
+    const rz = thickness * 0.5 * thickProfile;
+
+    const cx = Math.pow(t, 1.8) * flareX;
+    const cy = -t * length;
+    const cz = -Math.sin(t * Math.PI * 0.85) * curveZ + Math.pow(t, 2.3) * tipCurlZ;
+
+    for (let u = 0; u <= uSegs; u++) {
+      const s = u / uSegs;
+      const theta = s * Math.PI * 2;
+      const px = cx + Math.cos(theta) * rx;
+      const pz = cz + Math.sin(theta) * rz;
+      positions.push(px, cy, pz);
+      uvs.push(s, 1 - t);
+    }
+  }
+
+  const stride = uSegs + 1;
+  for (let v = 0; v < vSegs; v++) {
+    for (let u = 0; u < uSegs; u++) {
+      const a = v * stride + u;
+      const b = a + 1;
+      const c = (v + 1) * stride + u;
+      const d = c + 1;
+      // Outward-facing winding (du x dv points away from ribbon centerline)
+      indices.push(a, b, c);
+      indices.push(b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Plush pointed fox ear with smooth almond cross-section and smooth vertex-color
+ * gradient transitioning seamlessly from dusty rose-cocoa base to soft espresso tip!
+ */
+function createPlushFoxEarGeometry(baseR: number, height: number): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(baseR, 24, 18);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+
+  const colBase = new THREE.Color(0xc48e86);
+  const colMid = new THREE.Color(0x9a6462);
+  const colTip = new THREE.Color(0x2d1f26);
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    // Remap sphere Y [-baseR, +baseR] to [0, height]
+    const t = Math.max(0, Math.min(1, (y + baseR) / (2 * baseR)));
+    // Plush wide base tapering smoothly to a gentle cute fox-ear point
+    const profile = Math.pow(1 - t, 0.72) * (1 + Math.sin(t * Math.PI) * 0.34);
+    const nx = x * 1.18 * (0.14 + 0.86 * profile);
+    const nz = z * 0.56 * (0.16 + 0.84 * profile) - t * t * 0.036;
+    const ny = t * height;
+    pos.setXYZ(i, nx, ny, nz);
+
+    if (t < 0.52) {
+      tmp.copy(colBase).lerp(colMid, t / 0.52);
+    } else {
+      tmp.copy(colMid).lerp(colTip, Math.pow((t - 0.52) / 0.48, 0.9));
+    }
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Smooth plush rounded teardrop tuft (for inner ear cream fluff — no sharp flat cones!).
+ */
+function createPlushFluffPuff(rx: number, ry: number, rz: number): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, 14, 12);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    // Clamp strictly to [0, 1] so float rounding never yields negative t in Math.pow
-    const t = Math.max(0, Math.min(1, (length * 0.5 - y) / length));
-    // Taper to crisp anime point at bottom (bulge slightly in mid-upper section)
-    const widthScale = t < 0.25 ? 1 + t * 0.45 : Math.max(0.08, (1 - (t - 0.25) / 0.75) * 1.11);
-    const thickScale = Math.max(0.20, 1 - t * 0.76);
-    // Gentle outward sweep & feather tip curl
-    const zCurve = -Math.sin(t * Math.PI * 0.78) * curveBack + Math.pow(t, 2.2) * tipFlare;
-    pos.setX(i, x * widthScale);
-    pos.setY(i, y - length * 0.5); // pivot at top root!
-    pos.setZ(i, z * thickScale + zCurve);
+    const t = Math.max(0, Math.min(1, (y + 1) * 0.5));
+    const taper = 1 - Math.pow(t, 1.8) * 0.72;
+    pos.setXYZ(i, x * rx * taper, t * ry, z * rz * taper);
   }
   geo.computeVertexNormals();
   return geo;
 }
 
 /**
- * Sculpted fox ear shell tapering to a crisp sharp point with gentle back curve.
+ * Smooth voluminous plush fox tail segment using sculpted overlapping ovoid cushions
+ * with vertex-color fur blending (NO flat jagged cones!).
  */
-function createFoxEarGeometry(baseR: number, height: number): THREE.BufferGeometry {
-  const geo = new THREE.ConeGeometry(baseR, height, 10, 5, false);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const t = Math.max(0, Math.min(1, (y + height * 0.5) / height));
-    // Flatten slightly front-to-back, give wider almond profile in mid ear
-    const widen = Math.sin(t * Math.PI) * 0.24 + 1.0;
-    pos.setX(i, x * 1.18 * widen);
-    pos.setZ(i, z * 0.58 - t * t * 0.032);
-    pos.setY(i, y + height * 0.5); // pivot at base!
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Build a sculpted fluffy tail segment with subtle radiating fur tufts so Kira's
- * massive fox tail feels unmistakably plush and anime-stylized.
- */
-function createFluffyTailSegment(
-  radiusBack: number,
-  radiusFront: number,
+function createPlushTailSegment(
+  rStart: number,
+  rMid: number,
+  rEnd: number,
   length: number,
-  matMain: THREE.Material,
-  matOutline: THREE.Material,
-  tuftCount: number,
-  matTuft?: THREE.Material,
+  colorStart: number,
+  colorEnd: number,
+  mat: THREE.Material,
+  matSoftRim: THREE.Material,
+  lobeCount: number,
+  lobeMat?: THREE.Material,
 ): THREE.Group {
   const g = new THREE.Group();
-  const bodyGeo = new THREE.CylinderGeometry(radiusFront, radiusBack, length, 14, 2);
-  // Orient along -Z (pointing behind Kira)
-  bodyGeo.rotateX(-Math.PI * 0.5);
-  bodyGeo.translate(0, 0, -length * 0.5);
 
-  // Softly puff the belly of each segment
-  const pos = bodyGeo.attributes.position;
+  const uSegs = 22;
+  const vSegs = 12;
+  const geo = new THREE.CylinderGeometry(1, 1, length, uSegs, vSegs, false);
+  geo.rotateX(-Math.PI * 0.5);
+  geo.translate(0, 0, -length * 0.5);
+
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const c0 = new THREE.Color(colorStart);
+  const c1 = new THREE.Color(colorEnd);
+  const tmp = new THREE.Color();
+
   for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
     const z = pos.getZ(i);
     const t = Math.max(0, Math.min(1, -z / length));
+    // Smooth plush bezier bell profile along segment
+    const oneMinus = 1 - t;
+    const r = oneMinus * oneMinus * rStart + 2 * oneMinus * t * rMid + t * t * rEnd;
     const puff = 1 + Math.sin(t * Math.PI) * 0.14;
-    pos.setX(i, pos.getX(i) * puff * 1.06);
-    pos.setY(i, pos.getY(i) * puff * 1.12);
+    pos.setX(i, x * r * puff * 1.06);
+    pos.setY(i, y * r * puff * 1.12);
+    tmp.copy(c0).lerp(c1, t);
+    colors[i * 3] = tmp.r;
+    colors[i * 3 + 1] = tmp.g;
+    colors[i * 3 + 2] = tmp.b;
   }
-  bodyGeo.computeVertexNormals();
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
 
-  const body = new THREE.Mesh(bodyGeo, matMain);
+  const body = new THREE.Mesh(geo, mat);
   body.castShadow = true;
   body.receiveShadow = true;
   g.add(body);
-  addOutline(g, bodyGeo, matOutline, 1.04);
+  addSoftRim(g, geo, matSoftRim, 1.018);
 
-  // Add spiky fluffy fur tufts flaring backward around the segment
-  const tuftMat = matTuft ?? matMain;
-  const tuftGeo = new THREE.ConeGeometry(radiusFront * 0.42, length * 0.62, 6);
-  tuftGeo.rotateX(-Math.PI * 0.58); // flare gently outward & back
-  for (let i = 0; i < tuftCount; i++) {
-    const ang = (i / tuftCount) * Math.PI * 2 + 0.35;
-    const tuft = new THREE.Mesh(tuftGeo, tuftMat);
-    const r = (radiusBack + radiusFront) * 0.44;
-    tuft.position.set(Math.cos(ang) * r, Math.sin(ang) * r * 1.05, -length * 0.56);
-    tuft.rotation.z = ang - Math.PI * 0.5;
-    tuft.rotation.x = 0.34;
-    tuft.castShadow = true;
-    g.add(tuft);
+  // Overlapping soft rounded fur lobes (plush pillow texture, zero spiky cones!)
+  if (lobeCount > 0) {
+    const lGeo = createPlushFluffPuff(rMid * 0.34, length * 0.42, rMid * 0.28);
+    lGeo.rotateX(-Math.PI * 0.58);
+    const lMat = lobeMat ?? mat;
+    for (let i = 0; i < lobeCount; i++) {
+      const ang = (i / lobeCount) * Math.PI * 2 + 0.4;
+      const lobe = new THREE.Mesh(lGeo, lMat);
+      const rad = rMid * 0.56;
+      lobe.position.set(Math.cos(ang) * rad, Math.sin(ang) * rad * 1.04, -length * 0.46);
+      lobe.rotation.z = ang - Math.PI * 0.5;
+      lobe.castShadow = true;
+      g.add(lobe);
+    }
   }
 
   return g;
 }
 
 /**
- * Kira — stylized 3D anime fox-girl protagonist (~1.75 units tall).
- * Designed faithfully to the user's uploaded reference sheet with crisp
- * front AND back readability.
+ * Smooth rounded chunky high-top sneaker vamp (replaces boxy BoxGeometry).
+ */
+function createRoundedSneakerBody(w: number, h: number, d: number): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, 20, 14);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    // Superellipsoid-like plush rounded shoe shape with flatter sole
+    const sx = Math.sign(x) * Math.pow(Math.abs(x), 0.72) * w * 0.5;
+    const syRaw = Math.sign(y) * Math.pow(Math.abs(y), 0.74);
+    const sy = (syRaw < 0 ? syRaw * 0.65 : syRaw * 1.08) * h * 0.5;
+    const sz = Math.sign(z) * Math.pow(Math.abs(z), 0.72) * d * 0.5;
+    pos.setXYZ(i, sx, sy, sz);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Kira — upgraded stylized 3D anime fox-girl protagonist (~1.75 units tall).
+ * Silky hair curves, zero jagged black triangles, 1024x1024 jewel-eyed face,
+ * plush voluminous 5-segment fox tail with cream-white tip, rich indie-AAA materials.
  */
 export class FoxGirlCharacter {
   public readonly root: THREE.Group;
@@ -173,7 +291,7 @@ export class FoxGirlCharacter {
   private readonly textures: FoxGirlTextureSet;
   private readonly animator: FoxGirlAnimator;
   private readonly rig: FoxGirlRig;
-  private readonly faceMat: THREE.MeshToonMaterial;
+  private readonly faceMat: THREE.MeshStandardMaterial;
   private readonly shadowMat: THREE.MeshBasicMaterial;
 
   private isShadowGrounded = true;
@@ -185,87 +303,158 @@ export class FoxGirlCharacter {
     this.root = new THREE.Group();
     this.root.name = 'KiraRoot';
 
-    const grad = this.textures.toonGradient;
+    // --- Silky Soft Indie-AAA Materials (zero emissive wash on skin/face so eyes POP under bloom!) ---
+    const matSkin = new THREE.MeshStandardMaterial({
+      color: 0xf4cfb9,
+      roughness: 0.94,
+      metalness: 0.0,
+    });
+    const matSkinRim = new THREE.MeshBasicMaterial({
+      color: 0x734440,
+      side: THREE.BackSide,
+    });
+    const matSoftRim = new THREE.MeshBasicMaterial({
+      color: 0x45292b, // warm espresso, never harsh pure black
+      side: THREE.BackSide,
+    });
 
-    // --- Stylized Toon Materials matching reference palette ---
-    const matSkin = new THREE.MeshToonMaterial({ color: 0xfce4d6, gradientMap: grad });
-    const matSkinOutline = new THREE.MeshBasicMaterial({ color: 0x5c3638, side: THREE.BackSide });
-    const matOutline = new THREE.MeshBasicMaterial({ color: 0x2a1d24, side: THREE.BackSide });
-
-    this.faceMat = new THREE.MeshToonMaterial({
+    this.faceMat = new THREE.MeshStandardMaterial({
       map: this.textures.faces.happy,
-      gradientMap: grad,
+      color: 0xefd6c8, // keep lit face safely below UnrealBloom threshold 0.84
+      roughness: 0.96,
+      metalness: 0.0,
     });
 
-    const matHair = new THREE.MeshToonMaterial({
+    const matHair = new THREE.MeshStandardMaterial({
       map: this.textures.hair,
-      gradientMap: grad,
+      roughness: 0.68,
+      metalness: 0.02,
+      emissive: 0x3b201e,
+      emissiveIntensity: 0.03,
     });
-    const matHairSolid = new THREE.MeshToonMaterial({
-      color: 0xb4847e,
-      gradientMap: grad,
+    const matHairSolid = new THREE.MeshStandardMaterial({
+      color: 0xbc8a82,
+      roughness: 0.70,
+      metalness: 0.02,
+      emissive: 0x3b201e,
+      emissiveIntensity: 0.03,
     });
-    const matHairDark = new THREE.MeshToonMaterial({
-      color: 0x996a66,
-      gradientMap: grad,
+    const matHairDark = new THREE.MeshStandardMaterial({
+      color: 0xa06d67,
+      roughness: 0.74,
+      metalness: 0.02,
+      emissive: 0x2e1716,
+      emissiveIntensity: 0.02,
     });
 
-    const matEarOuter = new THREE.MeshToonMaterial({ color: 0xa6746f, gradientMap: grad });
-    const matEarTip = new THREE.MeshToonMaterial({ color: 0x2b2226, gradientMap: grad });
-    const matEarInner = new THREE.MeshToonMaterial({
+    const matEarOuter = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.84,
+      metalness: 0.0,
+    });
+    const matEarInner = new THREE.MeshStandardMaterial({
       map: this.textures.earInner,
-      gradientMap: grad,
+      roughness: 0.92,
+      metalness: 0.0,
       side: THREE.DoubleSide,
     });
-    const matFluffCream = new THREE.MeshToonMaterial({ color: 0xf7ebe1, gradientMap: grad });
+    const matFluffCream = new THREE.MeshStandardMaterial({
+      color: 0xf4e6da,
+      roughness: 0.94,
+      metalness: 0.0,
+    });
 
-    const matSweater = new THREE.MeshToonMaterial({
+    const matSweater = new THREE.MeshStandardMaterial({
       map: this.textures.sweater,
-      gradientMap: grad,
+      roughness: 0.88,
+      metalness: 0.0,
     });
-    const matSweaterPlain = new THREE.MeshToonMaterial({
+    const matSweaterPlain = new THREE.MeshStandardMaterial({
       map: this.textures.sweaterPlain,
-      gradientMap: grad,
+      roughness: 0.88,
+      metalness: 0.0,
     });
 
-    const matDarkTrim = new THREE.MeshToonMaterial({ color: 0x251e24, gradientMap: grad });
+    const matDarkTrim = new THREE.MeshStandardMaterial({
+      color: 0x261e24,
+      roughness: 0.7,
+      metalness: 0.08,
+    });
     const matSilver = new THREE.MeshStandardMaterial({
-      color: 0xe6e2ea,
-      metalness: 0.78,
-      roughness: 0.22,
+      color: 0xf0eaf0,
+      metalness: 0.84,
+      roughness: 0.2,
     });
 
-    const matPlaid = new THREE.MeshToonMaterial({
+    const matPlaid = new THREE.MeshStandardMaterial({
       map: this.textures.plaid,
-      gradientMap: grad,
+      roughness: 0.82,
+      metalness: 0.0,
       side: THREE.DoubleSide,
     });
-    const matLace = new THREE.MeshToonMaterial({
+    const matLace = new THREE.MeshStandardMaterial({
       map: this.textures.lace,
       transparent: true,
-      alphaTest: 0.25,
+      alphaTest: 0.22,
       side: THREE.DoubleSide,
-      gradientMap: grad,
+      roughness: 0.88,
+      emissive: 0xf2e4dc,
+      emissiveIntensity: 0.08,
     });
 
-    const matStocking = new THREE.MeshToonMaterial({
+    const matStocking = new THREE.MeshStandardMaterial({
       map: this.textures.stocking,
-      gradientMap: grad,
+      roughness: 0.74,
+      metalness: 0.04,
     });
-    const matSneakerUpper = new THREE.MeshToonMaterial({
+    const matSneakerUpper = new THREE.MeshStandardMaterial({
       map: this.textures.sneakerUpper,
-      gradientMap: grad,
+      roughness: 0.62,
+      metalness: 0.06,
     });
-    const matSneakerPink = new THREE.MeshToonMaterial({ color: 0xe47e94, gradientMap: grad });
-    const matSneakerSole = new THREE.MeshToonMaterial({ color: 0xf2e6dc, gradientMap: grad });
-    const matSneakerBottom = new THREE.MeshToonMaterial({ color: 0xbc708d, gradientMap: grad });
+    const matSneakerPink = new THREE.MeshStandardMaterial({
+      color: 0xea849b,
+      roughness: 0.66,
+      metalness: 0.02,
+      emissive: 0x6a2838,
+      emissiveIntensity: 0.06,
+    });
+    const matSneakerSole = new THREE.MeshStandardMaterial({
+      color: 0xf7eee6,
+      roughness: 0.78,
+      metalness: 0.0,
+    });
+    const matSneakerBottom = new THREE.MeshStandardMaterial({
+      color: 0xc87494,
+      roughness: 0.75,
+      metalness: 0.0,
+    });
 
-    const matTailFur = new THREE.MeshToonMaterial({ color: 0xaa7872, gradientMap: grad });
-    const matTailDeep = new THREE.MeshToonMaterial({ color: 0x8e605d, gradientMap: grad });
-    const matTailCream = new THREE.MeshToonMaterial({ color: 0xf7ebe1, gradientMap: grad });
+    const matTailVert = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+    const matTailLobe = new THREE.MeshStandardMaterial({
+      color: 0xb78077,
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+    const matTailCream = new THREE.MeshStandardMaterial({
+      color: 0xf2e3d7,
+      roughness: 0.92,
+      metalness: 0.0,
+    });
 
-    const matStarPink = new THREE.MeshToonMaterial({ color: 0xe69aa6, gradientMap: grad });
-    const matStarGem = new THREE.MeshBasicMaterial({ color: 0xffd584 });
+    const matStarPink = new THREE.MeshStandardMaterial({
+      color: 0xf0a2b2,
+      roughness: 0.45,
+      metalness: 0.25,
+    });
+    const matStarGem = new THREE.MeshBasicMaterial({
+      color: 0xffe296,
+      toneMapped: false,
+    });
 
     // --- Core Rig Hierarchy ---
     const bodyPivot = new THREE.Group();
@@ -276,99 +465,111 @@ export class FoxGirlCharacter {
     hips.position.set(0, 0.84, 0);
     bodyPivot.add(hips);
 
-    // Pelvis shorts/base under skirt (so high-angle jumps look polished)
-    const pelvisGeo = new THREE.SphereGeometry(0.145, 14, 10);
+    // Pelvis shorts/base under skirt
+    const pelvisGeo = new THREE.SphereGeometry(0.148, 18, 14);
     pelvisGeo.scale(1.06, 0.72, 0.88);
     const pelvis = new THREE.Mesh(pelvisGeo, matDarkTrim);
     pelvis.position.y = -0.02;
     hips.add(pelvis);
 
-    // --- Pleated Forest-Green Tartan Mini-Skirt ---
+    // --- Crisp Pleated Forest-Green Tartan Mini-Skirt ---
     const skirtGroup = new THREE.Group();
     skirtGroup.position.set(0, 0.14, 0);
     hips.add(skirtGroup);
 
-    const skirtGeo = createPleatedSkirtGeometry(0.135, 0.255, 0.26, 16, 64);
+    const skirtGeo = createPleatedSkirtGeometry(0.136, 0.262, 0.265, 16, 80);
     const skirtMesh = new THREE.Mesh(skirtGeo, matPlaid);
-    skirtMesh.position.y = -0.13;
+    skirtMesh.position.y = -0.132;
     skirtMesh.castShadow = true;
     skirtMesh.receiveShadow = true;
     skirtGroup.add(skirtMesh);
-    addOutline(skirtGroup, skirtGeo, matOutline, 1.035).position.y = -0.13;
+    addSoftRim(skirtGroup, skirtGeo, matSoftRim, 1.018).position.y = -0.132;
 
-    // White scalloped lace petticoat rim peeking out beneath skirt hem
-    const laceGeo = createPleatedSkirtGeometry(0.225, 0.275, 0.085, 14, 48);
+    // White scalloped lace petticoat rim cleanly peeking out beneath hem
+    const laceGeo = createPleatedSkirtGeometry(0.228, 0.282, 0.088, 14, 60);
     const laceMesh = new THREE.Mesh(laceGeo, matLace);
-    laceMesh.position.y = -0.255;
+    laceMesh.position.y = -0.26;
     skirtGroup.add(laceMesh);
 
-    // Dark leather belt with silver rectangular buckle
-    const beltGeo = new THREE.CylinderGeometry(0.142, 0.15, 0.048, 24);
+    // Dark leather belt + beveled silver buckle
+    const beltGeo = new THREE.CylinderGeometry(0.144, 0.152, 0.05, 32);
     beltGeo.scale(1.06, 1, 0.88);
     const belt = new THREE.Mesh(beltGeo, matDarkTrim);
     belt.position.y = -0.015;
     belt.castShadow = true;
     skirtGroup.add(belt);
 
-    const buckleGeo = new THREE.BoxGeometry(0.068, 0.056, 0.022);
+    const buckleGeo = new THREE.BoxGeometry(0.072, 0.058, 0.022);
     const buckle = new THREE.Mesh(buckleGeo, matSilver);
-    buckle.position.set(0, -0.015, 0.132);
+    buckle.position.set(0, -0.015, 0.134);
     skirtGroup.add(buckle);
-    const buckleInner = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.03, 0.026), matDarkTrim);
-    buckleInner.position.set(0, -0.015, 0.132);
+    const buckleInner = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.032, 0.026), matDarkTrim);
+    buckleInner.position.set(0, -0.015, 0.134);
     skirtGroup.add(buckleInner);
 
-    // --- Spine, Exposed Midriff & Cropped Off-Shoulder Peach Sweater ---
+    // --- Spine, Midriff & Off-Shoulder Peach Ribbed Sweater ---
     const spine = new THREE.Group();
     spine.position.set(0, 0.12, 0);
     hips.add(spine);
 
-    // Slender warm peach exposed midriff
-    const waistGeo = new THREE.CylinderGeometry(0.108, 0.122, 0.15, 16);
+    const waistGeo = new THREE.CylinderGeometry(0.108, 0.124, 0.155, 24);
     waistGeo.scale(1.08, 1, 0.82);
     const waist = new THREE.Mesh(waistGeo, matSkin);
     waist.position.y = 0.075;
     waist.castShadow = true;
     spine.add(waist);
 
-    // Cropped ribbed peach-orange sweater body (seam placed at back -Z so lace-up faces +Z!)
-    const torsoGeo = new THREE.CylinderGeometry(0.138, 0.118, 0.24, 24);
-    torsoGeo.rotateY(Math.PI); // move texture center (u=0.5) to front +Z!
+    // Cropped peach ribbed sweater body (seam at back -Z so lace-up faces front +Z!)
+    const torsoGeo = new THREE.CylinderGeometry(0.14, 0.12, 0.245, 32);
+    torsoGeo.rotateY(Math.PI);
     torsoGeo.scale(1.08, 1, 0.86);
     const torso = new THREE.Mesh(torsoGeo, matSweater);
-    torso.position.y = 0.24;
+    torso.position.y = 0.242;
     torso.castShadow = true;
     torso.receiveShadow = true;
     spine.add(torso);
-    addOutline(spine, torsoGeo, matOutline, 1.04).position.y = 0.24;
+    addSoftRim(spine, torsoGeo, matSoftRim, 1.018).position.y = 0.242;
 
-    // Gentle sculpted anime chest fullness covered in peach knit
-    const bustGeo = new THREE.SphereGeometry(0.088, 14, 12);
+    // Gentle sculpted chest fullness in matching peach knit
+    const bustGeo = new THREE.SphereGeometry(0.09, 18, 14);
     bustGeo.scale(1.12, 0.92, 0.96);
     const bustL = new THREE.Mesh(bustGeo, matSweaterPlain);
-    bustL.position.set(0.056, 0.245, 0.068);
+    bustL.position.set(0.056, 0.248, 0.07);
     const bustR = new THREE.Mesh(bustGeo, matSweaterPlain);
-    bustR.position.set(-0.056, 0.245, 0.068);
+    bustR.position.set(-0.056, 0.248, 0.07);
     spine.add(bustL, bustR);
 
-    // Rolled off-shoulder sweater collar band
-    const collarGeo = new THREE.TorusGeometry(0.138, 0.032, 10, 26);
+    // Rolled plush off-shoulder collar band
+    const collarGeo = new THREE.TorusGeometry(0.14, 0.034, 16, 36);
     collarGeo.rotateX(Math.PI * 0.5);
     collarGeo.scale(1.14, 1, 0.78);
     const collar = new THREE.Mesh(collarGeo, matSweaterPlain);
-    collar.position.set(0, 0.34, 0);
+    collar.position.set(0, 0.342, 0);
     collar.castShadow = true;
     spine.add(collar);
 
-    // Bare warm peach upper chest & shoulders
-    const shoulderGeo = new THREE.CylinderGeometry(0.082, 0.138, 0.095, 16);
+    // Subtle 3D lace bow & dangling ribbon ends right on sweater front
+    const ribbonKnot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), matDarkTrim);
+    ribbonKnot.position.set(0, 0.175, 0.132);
+    spine.add(ribbonKnot);
+    const tailRibGeo = new THREE.CapsuleGeometry(0.005, 0.042, 4, 6);
+    const tailRibL = new THREE.Mesh(tailRibGeo, matDarkTrim);
+    tailRibL.position.set(0.014, 0.148, 0.130);
+    tailRibL.rotation.z = 0.24;
+    const tailRibR = new THREE.Mesh(tailRibGeo, matDarkTrim);
+    tailRibR.position.set(-0.014, 0.148, 0.130);
+    tailRibR.rotation.z = -0.24;
+    spine.add(tailRibL, tailRibR);
+
+    // Bare upper chest & shoulders
+    const shoulderGeo = new THREE.CylinderGeometry(0.082, 0.14, 0.095, 24);
     shoulderGeo.scale(1.15, 1, 0.76);
     const shoulders = new THREE.Mesh(shoulderGeo, matSkin);
-    shoulders.position.y = 0.375;
+    shoulders.position.y = 0.376;
     spine.add(shoulders);
 
-    // Thin dark shoulder straps under off-shoulder neckline (iconic sheet detail!)
-    const strapGeo = new THREE.BoxGeometry(0.015, 0.10, 0.015);
+    // Thin dark shoulder straps
+    const strapGeo = new THREE.CapsuleGeometry(0.007, 0.082, 4, 8);
     for (const side of [-1, 1]) {
       const strap = new THREE.Mesh(strapGeo, matDarkTrim);
       strap.position.set(side * 0.078, 0.39, 0.068);
@@ -377,43 +578,43 @@ export class FoxGirlCharacter {
       spine.add(strap);
     }
 
-    // --- Neck & Dark Choker with Silver O-Ring ---
+    // --- Neck & Dark Choker with Metallic Silver O-Ring ---
     const neck = new THREE.Group();
-    neck.position.set(0, 0.42, 0);
+    neck.position.set(0, 0.422, 0);
     spine.add(neck);
 
-    const neckGeo = new THREE.CylinderGeometry(0.044, 0.052, 0.11, 12);
+    const neckGeo = new THREE.CylinderGeometry(0.044, 0.052, 0.11, 18);
     const neckMesh = new THREE.Mesh(neckGeo, matSkin);
     neckMesh.position.y = 0.04;
     neck.add(neckMesh);
 
-    const chokerGeo = new THREE.CylinderGeometry(0.051, 0.053, 0.024, 18);
+    const chokerGeo = new THREE.CylinderGeometry(0.052, 0.054, 0.025, 24);
     const choker = new THREE.Mesh(chokerGeo, matDarkTrim);
     choker.position.y = 0.036;
     neck.add(choker);
 
-    const oRingGeo = new THREE.TorusGeometry(0.018, 0.0045, 8, 16);
+    const oRingGeo = new THREE.TorusGeometry(0.019, 0.0046, 10, 20);
     const oRing = new THREE.Mesh(oRingGeo, matSilver);
-    oRing.position.set(0, 0.018, 0.055);
+    oRing.position.set(0, 0.018, 0.056);
     neck.add(oRing);
 
-    // --- Sculpted Anime Head & High-Res Painted Face ---
+    // --- Slightly Larger, Super Cute Smooth Anime Head & 1024x1024 Face ---
     const head = new THREE.Group();
-    head.position.set(0, 0.185, 0.005);
+    head.position.set(0, 0.198, 0.008);
     neck.add(head);
 
-    // Gently heart-shaped anime head shell
-    const headGeo = new THREE.SphereGeometry(0.168, 28, 22);
-    headGeo.scale(1.02, 1.0, 0.94);
+    const headR = 0.194;
+    const headGeo = new THREE.SphereGeometry(headR, 36, 28);
+    headGeo.scale(1.03, 0.99, 0.95);
     const hPos = headGeo.attributes.position;
     for (let i = 0; i < hPos.count; i++) {
       const y = hPos.getY(i);
       const z = hPos.getZ(i);
       if (y < -0.02) {
-        const taper = Math.max(0.72, 1 + (y + 0.02) * 1.15);
+        const taper = Math.max(0.75, 1 + (y + 0.02) * 0.92);
         hPos.setX(i, hPos.getX(i) * taper);
         if (z > 0) {
-          hPos.setZ(i, z * (0.94 + (1 - taper) * 0.35));
+          hPos.setZ(i, z * (0.95 + (1 - taper) * 0.30));
         }
       }
     }
@@ -422,22 +623,29 @@ export class FoxGirlCharacter {
     headMesh.castShadow = true;
     headMesh.receiveShadow = true;
     head.add(headMesh);
-    addOutline(head, headGeo, matSkinOutline, 1.032);
+    addSoftRim(head, headGeo, matSkinRim, 1.016);
 
-    // Curved front face decal/cap mapped precisely to our 512x512 painted face texture!
-    const faceGeo = new THREE.SphereGeometry(0.172, 28, 22, -Math.PI * 0.36, Math.PI * 0.72, Math.PI * 0.20, Math.PI * 0.66);
-    // Rotate so patch center (phi = 0, -X) moves cleanly to +Z (front)!
+    // Curved front face cap mapped cleanly to our 1024x1024 jewel-eyed anime canvas!
+    const faceGeo = new THREE.SphereGeometry(
+      headR + 0.003,
+      36,
+      28,
+      -Math.PI * 0.37,
+      Math.PI * 0.74,
+      Math.PI * 0.19,
+      Math.PI * 0.67,
+    );
     faceGeo.rotateY(Math.PI * 0.5);
-    faceGeo.scale(1.018, 1.0, 0.945);
+    faceGeo.scale(1.028, 0.99, 0.954);
     const fPos = faceGeo.attributes.position;
     for (let i = 0; i < fPos.count; i++) {
       const y = fPos.getY(i);
       const z = fPos.getZ(i);
       if (y < -0.02) {
-        const taper = Math.max(0.72, 1 + (y + 0.02) * 1.15);
+        const taper = Math.max(0.75, 1 + (y + 0.02) * 0.92);
         fPos.setX(i, fPos.getX(i) * taper);
         if (z > 0) {
-          fPos.setZ(i, z * (0.94 + (1 - taper) * 0.35));
+          fPos.setZ(i, z * (0.95 + (1 - taper) * 0.30));
         }
       }
     }
@@ -445,38 +653,35 @@ export class FoxGirlCharacter {
     const facePatch = new THREE.Mesh(faceGeo, this.faceMat);
     head.add(facePatch);
 
-    // --- Large Pointed Fox Ears (Dusty Rose-Brown, Charcoal Tips, Cream-Pink Inner Fluff) ---
+    // --- Plush Pointed Fox Ears (Smooth Blended Espresso Tips & Velvety Cream Inner Fluff) ---
     const createEar = (side: -1 | 1): THREE.Group => {
       const earPivot = new THREE.Group();
-      earPivot.position.set(side * 0.115, 0.135, -0.01);
+      earPivot.position.set(side * 0.128, 0.145, -0.014);
 
-      const outerGeo = createFoxEarGeometry(0.078, 0.255);
+      const outerGeo = createPlushFoxEarGeometry(0.088, 0.275);
       const outer = new THREE.Mesh(outerGeo, matEarOuter);
       outer.castShadow = true;
       earPivot.add(outer);
-      addOutline(earPivot, outerGeo, matOutline, 1.055);
 
-      // Dark charcoal pointed tip cap (#2b2226)
-      const tipGeo = createFoxEarGeometry(0.044, 0.115);
-      const tip = new THREE.Mesh(tipGeo, matEarTip);
-      tip.position.set(0, 0.145, -0.012);
-      earPivot.add(tip);
-
-      // Recessed cream-pink inner fluff plane
-      const innerGeo = new THREE.ConeGeometry(0.052, 0.19, 8);
-      innerGeo.scale(1.12, 1, 0.22);
+      // Smooth velvety cream-pink inner concave ear pad
+      const innerGeo = createPlushFluffPuff(0.056, 0.215, 0.018);
       const inner = new THREE.Mesh(innerGeo, matEarInner);
-      inner.position.set(0, 0.095, 0.036);
+      inner.position.set(0, 0.025, 0.036);
+      inner.rotation.x = 0.08;
       earPivot.add(inner);
 
-      // Soft spiky cream-white inner base fluff tufts!
-      const fluffGeo = new THREE.ConeGeometry(0.024, 0.075, 5);
-      for (let f = -1; f <= 1; f++) {
-        const tuft = new THREE.Mesh(fluffGeo, matFluffCream);
-        tuft.position.set(f * 0.022 * -side, 0.048 + Math.abs(f) * 0.01, 0.046);
-        tuft.rotation.z = side * (0.48 + f * 0.24);
-        tuft.rotation.x = 0.22;
-        earPivot.add(tuft);
+      // Plush rounded cream inner-base fluff puffs (zero flat spiky cones!)
+      const puffSpecs = [
+        { x: -0.022 * side, y: 0.032, z: 0.048, rx: 0.028, ry: 0.072, rz: 0.024, rzAng: side * 0.56 },
+        { x: 0.004 * side, y: 0.024, z: 0.052, rx: 0.024, ry: 0.062, rz: 0.022, rzAng: side * 0.32 },
+        { x: -0.038 * side, y: 0.052, z: 0.044, rx: 0.02, ry: 0.054, rz: 0.02, rzAng: side * 0.72 },
+      ];
+      for (const ps of puffSpecs) {
+        const pf = new THREE.Mesh(createPlushFluffPuff(ps.rx, ps.ry, ps.rz), matFluffCream);
+        pf.position.set(ps.x, ps.y, ps.z);
+        pf.rotation.z = ps.rzAng;
+        pf.rotation.x = 0.18;
+        earPivot.add(pf);
       }
 
       return earPivot;
@@ -485,36 +690,31 @@ export class FoxGirlCharacter {
     const earR = createEar(-1);
     head.add(earL, earR);
 
-    // --- Layered Rose-Brown / Cocoa-Mauve Anime Hair ---
-    // Closed hair crown dome shifted slightly upward & back so it never cuts across the eyes
-    // and never leaves an open BackSide rim stripe across front or back!
-    const crownGeo = new THREE.SphereGeometry(0.172, 24, 18);
-    crownGeo.scale(1.06, 0.90, 0.96);
+    // --- Silky Layered Rose-Brown Hair (Smooth Sculpted Ribbons, Zero Black Triangles!) ---
+    const crownGeo = new THREE.SphereGeometry(0.198, 36, 26);
+    crownGeo.scale(1.06, 0.90, 0.97);
     const crown = new THREE.Mesh(crownGeo, matHair);
-    crown.position.set(0, 0.052, -0.028);
+    crown.position.set(0, 0.054, -0.028);
     crown.castShadow = true;
     head.add(crown);
-    addOutline(head, crownGeo, matOutline, 1.036).position.set(0, 0.052, -0.028);
 
-    // Closed back skull hair volume strictly behind z = +0.105 so the painted face stays 100% unobstructed!
-    const backSkullGeo = new THREE.SphereGeometry(0.174, 22, 16);
-    backSkullGeo.scale(1.05, 1.02, 0.88);
+    const backSkullGeo = new THREE.SphereGeometry(0.20, 32, 22);
+    backSkullGeo.scale(1.05, 1.02, 0.89);
     const backSkull = new THREE.Mesh(backSkullGeo, matHairSolid);
-    backSkull.position.set(0, 0.002, -0.054);
+    backSkull.position.set(0, 0.004, -0.058);
     backSkull.castShadow = true;
     head.add(backSkull);
-    addOutline(head, backSkullGeo, matOutline, 1.036).position.set(0, 0.002, -0.054);
 
-    // Fluffy curved front bangs framing forehead cleanly ABOVE Kira's big sunset eyes
+    // Delicate silky front bangs framing Kira's forehead cleanly ABOVE her big sunset eyes
     const bangSpecs = [
-      { x: 0, y: 0.156, z: 0.132, w: 0.072, len: 0.088, rz: 0.02, rx: -0.22 },
-      { x: 0.064, y: 0.148, z: 0.118, w: 0.066, len: 0.098, rz: -0.14, rx: -0.16 },
-      { x: -0.064, y: 0.148, z: 0.118, w: 0.066, len: 0.098, rz: 0.14, rx: -0.16 },
-      { x: 0.122, y: 0.126, z: 0.092, w: 0.068, len: 0.132, rz: -0.28, rx: -0.10 },
-      { x: -0.122, y: 0.126, z: 0.092, w: 0.068, len: 0.132, rz: 0.28, rx: -0.10 },
+      { x: 0, y: 0.178, z: 0.148, w: 0.072, len: 0.098, th: 0.036, rx: -0.22, rz: 0.04, flare: 0.01 },
+      { x: 0.068, y: 0.17, z: 0.136, w: 0.070, len: 0.112, th: 0.034, rx: -0.18, rz: -0.14, flare: 0.018 },
+      { x: -0.068, y: 0.17, z: 0.136, w: 0.070, len: 0.112, th: 0.034, rx: -0.18, rz: 0.14, flare: -0.018 },
+      { x: 0.132, y: 0.146, z: 0.104, w: 0.072, len: 0.148, th: 0.038, rx: -0.10, rz: -0.26, flare: 0.028 },
+      { x: -0.132, y: 0.146, z: 0.104, w: 0.072, len: 0.148, th: 0.038, rx: -0.10, rz: 0.26, flare: -0.028 },
     ];
     for (const b of bangSpecs) {
-      const geo = createHairLockGeometry(b.w, b.len, 0.032, -0.038, 0.012);
+      const geo = createSmoothHairRibbon(b.w, b.len, b.th, -0.032, b.flare, 0.014, 10, 14);
       const mesh = new THREE.Mesh(geo, matHair);
       mesh.position.set(b.x, b.y, b.z);
       mesh.rotation.set(b.rx, 0, b.rz);
@@ -522,148 +722,147 @@ export class FoxGirlCharacter {
       head.add(mesh);
     }
 
-    // Iconic outward-flaring wispy cheek side locks (signature fox-girl silhouette!)
+    // Silky sweeping cheek side locks (cute fox-girl silhouette with NO harsh black outlines!)
     const buildSideHair = (side: -1 | 1): THREE.Group => {
       const grp = new THREE.Group();
-      grp.position.set(side * 0.156, 0.068, 0.038);
+      grp.position.set(side * 0.178, 0.074, 0.038);
 
-      const upperFlareGeo = createHairLockGeometry(0.082, 0.165, 0.044, 0.015, 0.04);
-      const upperFlare = new THREE.Mesh(upperFlareGeo, matHair);
-      upperFlare.rotation.z = side * 0.72; // playful spiky outward flare!
-      upperFlare.rotation.y = side * -0.22;
-      upperFlare.castShadow = true;
-      grp.add(upperFlare);
-      addOutline(grp, upperFlareGeo, matOutline, 1.055).rotation.copy(upperFlare.rotation);
+      const upperSweepGeo = createSmoothHairRibbon(0.088, 0.185, 0.052, 0.016, side * 0.08, 0.024, 12, 16);
+      const upperSweep = new THREE.Mesh(upperSweepGeo, matHair);
+      upperSweep.rotation.z = side * 0.56;
+      upperSweep.rotation.y = side * -0.18;
+      upperSweep.castShadow = true;
+      grp.add(upperSweep);
 
-      const midFlareGeo = createHairLockGeometry(0.072, 0.21, 0.042, 0.02, 0.035);
-      const midFlare = new THREE.Mesh(midFlareGeo, matHairSolid);
-      midFlare.position.set(side * 0.015, -0.04, -0.022);
-      midFlare.rotation.z = side * 0.42;
-      midFlare.castShadow = true;
-      grp.add(midFlare);
+      const midSweepGeo = createSmoothHairRibbon(0.078, 0.235, 0.048, 0.022, side * 0.055, 0.022, 12, 16);
+      const midSweep = new THREE.Mesh(midSweepGeo, matHairSolid);
+      midSweep.position.set(side * 0.014, -0.045, -0.025);
+      midSweep.rotation.z = side * 0.34;
+      midSweep.castShadow = true;
+      grp.add(midSweep);
 
-      const longFrontGeo = createHairLockGeometry(0.076, 0.36, 0.042, 0.03, 0.045);
-      const longFront = new THREE.Mesh(longFrontGeo, matHair);
-      longFront.position.set(side * 0.012, -0.055, -0.048);
-      longFront.rotation.z = side * 0.18;
-      longFront.castShadow = true;
-      grp.add(longFront);
-      addOutline(grp, longFrontGeo, matOutline, 1.05).rotation.copy(longFront.rotation);
+      const longLockGeo = createSmoothHairRibbon(0.084, 0.385, 0.05, 0.034, side * 0.048, 0.032, 12, 18);
+      const longLock = new THREE.Mesh(longLockGeo, matHair);
+      longLock.position.set(side * 0.012, -0.06, -0.054);
+      longLock.rotation.z = side * 0.15;
+      longLock.castShadow = true;
+      grp.add(longLock);
+
       return grp;
     };
     const hairSideL = buildSideHair(1);
     const hairSideR = buildSideHair(-1);
     head.add(hairSideL, hairSideR);
 
-    // Ornate Star Hair Ornament on Kira's LEFT side (+X, matches reference sheet!)
+    // Ornate Pink-Gold Star Hair Ornament on Kira's LEFT side (+X)
     const starOrn = new THREE.Group();
-    starOrn.position.set(0.155, 0.118, 0.055);
+    starOrn.position.set(0.175, 0.132, 0.058);
     starOrn.rotation.set(0.08, Math.PI * 0.42, -0.18);
-    const starPlateA = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.068, 0.012), matDarkTrim);
-    const starPlateB = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.068, 0.012), matDarkTrim);
+    const starPlateA = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.074, 0.012), matDarkTrim);
+    const starPlateB = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.074, 0.012), matDarkTrim);
     starPlateB.rotation.z = Math.PI * 0.25;
-    const starPinkA = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.054, 0.015), matStarPink);
-    const starPinkB = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.054, 0.015), matStarPink);
+    const starPinkA = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.058, 0.015), matStarPink);
+    const starPinkB = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.058, 0.015), matStarPink);
     starPinkB.rotation.z = Math.PI * 0.25;
-    const starCenter = new THREE.Mesh(new THREE.OctahedronGeometry(0.018), matStarGem);
-    starCenter.position.z = 0.01;
+    const starCenter = new THREE.Mesh(new THREE.OctahedronGeometry(0.02), matStarGem);
+    starCenter.position.z = 0.012;
     starOrn.add(starPlateA, starPlateB, starPinkA, starPinkB, starCenter);
     head.add(starOrn);
 
-    // Bouncy Ahoge Curl right on top between fox ears!
+    // Bouncy silky Ahoge curl right on top between fox ears!
     const ahoge = new THREE.Group();
-    ahoge.position.set(0, 0.188, 0.04);
+    ahoge.position.set(0, 0.214, 0.044);
     const ahogeCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0.025, 0.075, 0.03),
-      new THREE.Vector3(-0.02, 0.125, -0.025),
-      new THREE.Vector3(-0.055, 0.105, -0.058),
+      new THREE.Vector3(0.028, 0.078, 0.03),
+      new THREE.Vector3(-0.022, 0.132, -0.026),
+      new THREE.Vector3(-0.058, 0.108, -0.06),
     ]);
-    const ahogeGeo = new THREE.TubeGeometry(ahogeCurve, 12, 0.014, 6, false);
+    const ahogeGeo = new THREE.TubeGeometry(ahogeCurve, 24, 0.015, 10, false);
     const ahogeMesh = new THREE.Mesh(ahogeGeo, matHairSolid);
     ahoge.add(ahogeMesh);
     head.add(ahoge);
 
-    // Lush Multi-Strand Cascading Back Hair Panels (with spring physics — iconic rear view!)
+    // Lush Cascading Smooth Back Hair Curtains (silky curves, zero spikes!)
     const hairBackPanels: THREE.Group[] = [];
     const backSpecs = [
-      { x: 0, w: 0.22, len: 0.62, z: -0.15, rz: 0, curve: 0.08, mat: matHair },
-      { x: 0.105, w: 0.17, len: 0.56, z: -0.132, rz: 0.12, curve: 0.07, mat: matHairSolid },
-      { x: -0.105, w: 0.17, len: 0.56, z: -0.132, rz: -0.12, curve: 0.07, mat: matHairSolid },
-      { x: 0.165, w: 0.12, len: 0.48, z: -0.095, rz: 0.24, curve: 0.055, mat: matHairDark },
-      { x: -0.165, w: 0.12, len: 0.48, z: -0.095, rz: -0.24, curve: 0.055, mat: matHairDark },
+      { x: 0, w: 0.24, len: 0.64, th: 0.088, z: -0.165, rz: 0, curve: 0.075, flare: 0, mat: matHair },
+      { x: 0.115, w: 0.185, len: 0.58, th: 0.074, z: -0.145, rz: 0.10, curve: 0.068, flare: 0.04, mat: matHairSolid },
+      { x: -0.115, w: 0.185, len: 0.58, th: 0.074, z: -0.145, rz: -0.10, curve: 0.068, flare: -0.04, mat: matHairSolid },
+      { x: 0.182, w: 0.135, len: 0.50, th: 0.062, z: -0.102, rz: 0.20, curve: 0.05, flare: 0.055, mat: matHairDark },
+      { x: -0.182, w: 0.135, len: 0.50, th: 0.062, z: -0.102, rz: -0.20, curve: 0.05, flare: -0.055, mat: matHairDark },
     ];
     for (const sp of backSpecs) {
       const panelGrp = new THREE.Group();
-      panelGrp.position.set(sp.x, 0.04, sp.z);
-      const geo = createHairLockGeometry(sp.w, sp.len, 0.058, sp.curve, 0.055);
+      panelGrp.position.set(sp.x, 0.046, sp.z);
+      const geo = createSmoothHairRibbon(sp.w, sp.len, sp.th, sp.curve, sp.flare, 0.05, 14, 20);
       const mesh = new THREE.Mesh(geo, sp.mat);
       mesh.rotation.z = sp.rz;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       panelGrp.add(mesh);
-      const ol = addOutline(panelGrp, geo, matOutline, 1.045);
-      ol.rotation.z = sp.rz;
       head.add(panelGrp);
       hairBackPanels.push(panelGrp);
     }
 
-    // --- Puffy Long Peach-Orange Off-Shoulder Sleeves, Buckled Cuffs & Hands ---
+    // --- Puffy Long Peach Off-Shoulder Sleeves, Buckled Cuffs & Smooth Hands ---
     const createArm = (side: -1 | 1): { arm: THREE.Group; forearm: THREE.Group } => {
       const arm = new THREE.Group();
-      arm.position.set(side * 0.18, 0.325, 0);
+      arm.position.set(side * 0.184, 0.326, 0);
 
-      // Bare peach shoulder ball
-      const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 8), matSkin);
+      const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.048, 16, 12), matSkin);
       arm.add(shoulderCap);
 
-      // Upper sleeve
-      const upperGeo = new THREE.CylinderGeometry(0.046, 0.068, 0.21, 12);
+      const upperGeo = new THREE.CylinderGeometry(0.052, 0.075, 0.242, 20);
       const upperSleeve = new THREE.Mesh(upperGeo, matSweaterPlain);
-      upperSleeve.position.y = -0.115;
+      upperSleeve.position.y = -0.122;
       upperSleeve.castShadow = true;
       arm.add(upperSleeve);
-      addOutline(arm, upperGeo, matOutline, 1.05).position.y = -0.115;
+      addSoftRim(arm, upperGeo, matSoftRim, 1.018).position.y = -0.122;
 
-      // Forearm pivot (elbow)
       const forearm = new THREE.Group();
-      forearm.position.set(0, -0.21, 0);
+      forearm.position.set(0, -0.205, 0);
       arm.add(forearm);
 
-      // Generously puffy bell lower sleeve!
-      const puffGeo = new THREE.SphereGeometry(0.088, 14, 12);
-      puffGeo.scale(0.95, 1.38, 0.95);
+      // Smooth plush elbow joint cap so sleeves stay seamless at any bend angle!
+      const elbowGeo = new THREE.SphereGeometry(0.076, 18, 14);
+      const elbow = new THREE.Mesh(elbowGeo, matSweaterPlain);
+      elbow.castShadow = true;
+      forearm.add(elbow);
+      addSoftRim(forearm, elbowGeo, matSoftRim, 1.018);
+
+      const puffGeo = new THREE.SphereGeometry(0.094, 24, 18);
+      puffGeo.scale(0.96, 1.40, 0.96);
       const puff = new THREE.Mesh(puffGeo, matSweaterPlain);
-      puff.position.y = -0.095;
+      puff.position.y = -0.092;
       puff.castShadow = true;
       forearm.add(puff);
-      addOutline(forearm, puffGeo, matOutline, 1.048).position.y = -0.095;
+      addSoftRim(forearm, puffGeo, matSoftRim, 1.018).position.y = -0.092;
 
-      // Dark charcoal ribbed wrist cuff with silver buckle strap!
-      const cuffGeo = new THREE.CylinderGeometry(0.056, 0.048, 0.072, 14);
+      // Dark espresso ribbed cuff + rounded silver buckle (snugly overlapping puff bottom)
+      const cuffGeo = new THREE.CylinderGeometry(0.064, 0.052, 0.078, 20);
       const cuff = new THREE.Mesh(cuffGeo, matDarkTrim);
       cuff.position.y = -0.205;
       cuff.castShadow = true;
       forearm.add(cuff);
 
       const cuffBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.024, 0.018), matSilver);
-      cuffBuckle.position.set(side * 0.052, -0.205, 0.01);
+      cuffBuckle.position.set(side * 0.059, -0.205, 0.01);
       forearm.add(cuffBuckle);
 
-      // Delicate warm peach hand + subtle thumb
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), matSkin);
+      // Cute smooth warm peach hand
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.037, 14, 12), matSkin);
       hand.scale.set(0.88, 1.15, 0.72);
       hand.position.y = -0.27;
       forearm.add(hand);
 
-      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.024, 4, 6), matSkin);
+      const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.024, 6, 8), matSkin);
       thumb.position.set(side * -0.026, -0.265, 0.014);
       thumb.rotation.z = side * 0.5;
       forearm.add(thumb);
 
-      // Tiny dark painted nail tips accent
-      const nails = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), matDarkTrim);
-      nails.scale.set(1.2, 0.45, 0.8);
+      const nails = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 8), matDarkTrim);
+      nails.scale.set(1.2, 0.44, 0.78);
       nails.position.set(0, -0.305, 0);
       forearm.add(nails);
 
@@ -673,101 +872,105 @@ export class FoxGirlCharacter {
     const { arm: armR, forearm: forearmR } = createArm(-1);
     spine.add(armL, armR);
 
-    // --- Legs: Garter Straps, Thigh-High Stockings w/ Twin Cream Stripes & Chunky Pink-Black High-Top Sneakers ---
+    // --- Legs: Garter Straps, Smooth Thigh-High Stockings & Rounded Chunky Pink-Black Sneakers ---
     const createLeg = (side: -1 | 1): { leg: THREE.Group; shin: THREE.Group } => {
       const leg = new THREE.Group();
-      leg.position.set(side * 0.095, -0.04, 0);
+      leg.position.set(side * 0.096, -0.04, 0);
 
-      // Upper bare warm peach thigh (zettai ryouiki!)
-      const bareThighGeo = new THREE.CylinderGeometry(0.072, 0.064, 0.16, 14);
+      // Bare warm peach thigh
+      const bareThighGeo = new THREE.CylinderGeometry(0.074, 0.065, 0.165, 20);
       const bareThigh = new THREE.Mesh(bareThighGeo, matSkin);
       bareThigh.position.y = -0.075;
       bareThigh.castShadow = true;
       leg.add(bareThigh);
 
-      // Delicate black garter strap connecting skirt down to stocking top
+      // Delicate black garter strap + metallic clip
       const garterStrap = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.15, 0.012), matDarkTrim);
-      garterStrap.position.set(0, -0.07, 0.066);
+      garterStrap.position.set(0, -0.07, 0.068);
       leg.add(garterStrap);
       const garterClip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.018, 0.016), matSilver);
-      garterClip.position.set(0, -0.14, 0.068);
+      garterClip.position.set(0, -0.14, 0.07);
       leg.add(garterClip);
 
-      // Upper stocking thigh (twin cream stripes & top lace frill via texture!)
-      const thighStockGeo = new THREE.CylinderGeometry(0.065, 0.054, 0.24, 16);
+      // Smooth thigh-high stocking with twin crisp cream stripes
+      const thighStockGeo = new THREE.CylinderGeometry(0.066, 0.055, 0.245, 24);
       const thighStock = new THREE.Mesh(thighStockGeo, matStocking);
       thighStock.position.y = -0.265;
       thighStock.castShadow = true;
       leg.add(thighStock);
-      addOutline(leg, thighStockGeo, matOutline, 1.045).position.y = -0.265;
+      addSoftRim(leg, thighStockGeo, matSoftRim, 1.016).position.y = -0.265;
 
-      // Knee pivot
       const shin = new THREE.Group();
       shin.position.set(0, -0.37, 0);
       leg.add(shin);
 
-      // Tapered calf in dark charcoal stocking
-      const calfGeo = new THREE.CylinderGeometry(0.052, 0.040, 0.28, 14);
+      const calfGeo = new THREE.CylinderGeometry(0.053, 0.041, 0.285, 20);
       const calf = new THREE.Mesh(calfGeo, matDarkTrim);
       calf.position.y = -0.14;
       calf.castShadow = true;
       shin.add(calf);
-      addOutline(shin, calfGeo, matOutline, 1.045).position.y = -0.14;
+      addSoftRim(shin, calfGeo, matSoftRim, 1.016).position.y = -0.14;
 
-      // Chunky Pink-and-Black High-Top Sneaker! (Bottom sits exactly at y = -0.43 -> world y = 0.0!)
+      // Chunky Rounded Pink-and-Black High-Top Sneaker!
       const shoe = new THREE.Group();
       shoe.position.set(0, -0.315, 0.028);
       shin.add(shoe);
 
-      // Pink high-top ankle cuff collar
-      const collarSneakerGeo = new THREE.CylinderGeometry(0.064, 0.058, 0.088, 14);
+      // Plush pink ankle cuff collar
+      const collarSneakerGeo = new THREE.CylinderGeometry(0.066, 0.060, 0.09, 20);
       const collarSneaker = new THREE.Mesh(collarSneakerGeo, matSneakerPink);
       collarSneaker.position.set(0, 0.032, -0.022);
       collarSneaker.castShadow = true;
       shoe.add(collarSneaker);
 
-      // Dark ankle strap + silver buckle across pink cuff
-      const ankleStrapGeo = new THREE.CylinderGeometry(0.067, 0.066, 0.022, 14);
+      const collarRim = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.015, 10, 22), matSneakerPink);
+      collarRim.rotation.x = Math.PI * 0.5;
+      collarRim.position.set(0, 0.068, -0.022);
+      shoe.add(collarRim);
+
+      // Dark buckled ankle strap
+      const ankleStrapGeo = new THREE.CylinderGeometry(0.069, 0.068, 0.022, 22);
       const ankleStrap = new THREE.Mesh(ankleStrapGeo, matDarkTrim);
-      ankleStrap.position.set(0, 0.022, -0.02);
+      ankleStrap.position.set(0, 0.02, -0.02);
       shoe.add(ankleStrap);
 
       const strapBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.026, 0.016), matSilver);
-      strapBuckle.position.set(side * 0.06, 0.022, -0.012);
+      strapBuckle.position.set(side * 0.062, 0.02, -0.012);
       shoe.add(strapBuckle);
 
-      // Main black high-top vamp body
-      const vampGeo = new THREE.BoxGeometry(0.112, 0.095, 0.215);
+      // Sculpted rounded black high-top vamp body
+      const vampGeo = createRoundedSneakerBody(0.118, 0.104, 0.224);
       const vamp = new THREE.Mesh(vampGeo, matSneakerUpper);
-      vamp.position.set(0, -0.035, 0.022);
+      vamp.position.set(0, -0.032, 0.026);
       vamp.castShadow = true;
       shoe.add(vamp);
-      addOutline(shoe, vampGeo, matOutline, 1.045).position.copy(vamp.position);
+      addSoftRim(shoe, vampGeo, matSoftRim, 1.018).position.copy(vamp.position);
 
-      // Rounded rosy-pink front tongue / toe cap
-      const toeGeo = new THREE.SphereGeometry(0.058, 12, 10);
-      toeGeo.scale(0.98, 0.72, 1.15);
+      // Smooth rounded toe cap
+      const toeGeo = new THREE.SphereGeometry(0.058, 18, 14);
+      toeGeo.scale(1.0, 0.72, 1.15);
       const toe = new THREE.Mesh(toeGeo, matDarkTrim);
-      toe.position.set(0, -0.042, 0.112);
+      toe.position.set(0, -0.044, 0.11);
       shoe.add(toe);
 
-      // Pink diagonal lace panel
-      const laceBar = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.062, 0.09), matSneakerPink);
-      laceBar.position.set(0, -0.008, 0.048);
-      laceBar.rotation.x = 0.55;
+      // Pink diagonal laced tongue
+      const laceBar = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.042, 6, 10), matSneakerPink);
+      laceBar.position.set(0, -0.002, 0.046);
+      laceBar.rotation.x = 0.62;
+      laceBar.scale.set(1.12, 1.0, 0.62);
       shoe.add(laceBar);
 
-      // Chunky cream-white midsole
-      const midsoleGeo = new THREE.BoxGeometry(0.124, 0.038, 0.242);
+      // Chunky rounded cream-white midsole platform
+      const midsoleGeo = createRoundedSneakerBody(0.132, 0.042, 0.252);
       const midsole = new THREE.Mesh(midsoleGeo, matSneakerSole);
-      midsole.position.set(0, -0.088, 0.026);
+      midsole.position.set(0, -0.086, 0.028);
       midsole.castShadow = true;
       shoe.add(midsole);
 
-      // Rosy-mauve bottom outsole (touching ground cleanly at root y = 0)
-      const outsoleGeo = new THREE.BoxGeometry(0.12, 0.018, 0.238);
+      // Rosy-mauve outsole bottom touching y = 0 cleanly
+      const outsoleGeo = createRoundedSneakerBody(0.126, 0.02, 0.246);
       const outsole = new THREE.Mesh(outsoleGeo, matSneakerBottom);
-      outsole.position.set(0, -0.106, 0.026);
+      outsole.position.set(0, -0.106, 0.028);
       shoe.add(outsole);
 
       return { leg, shin };
@@ -776,16 +979,16 @@ export class FoxGirlCharacter {
     const { leg: legR, shin: shinR } = createLeg(-1);
     hips.add(legL, legR);
 
-    // --- MASSIVE 5-Segment Articulated Ultra-Fluffy Fox Tail with Bright Cream-White Tip ---
+    // --- SUPER VOLUMINOUS 5-Segment Plush Fox Tail transitioning to BIG Cream-White Tip (#f7ebe1) ---
     const tailRoot = new THREE.Group();
-    tailRoot.position.set(0, 0.04, -0.12);
+    tailRoot.position.set(0, 0.05, -0.12);
     hips.add(tailRoot);
 
     const segSpecs = [
-      { rB: 0.085, rF: 0.145, len: 0.22, mat: matTailFur, tuftMat: matTailDeep, tufts: 4 },
-      { rB: 0.145, rF: 0.205, len: 0.26, mat: matTailFur, tuftMat: matTailFur, tufts: 6 },
-      { rB: 0.205, rF: 0.225, len: 0.28, mat: matTailFur, tuftMat: matTailDeep, tufts: 7 },
-      { rB: 0.220, rF: 0.175, len: 0.26, mat: matTailFur, tuftMat: matTailCream, tufts: 6 },
+      { rS: 0.095, rM: 0.155, rE: 0.178, len: 0.24, c0: 0x9e6a64, c1: 0xb47e76, lobes: 4, lMat: matTailLobe },
+      { rS: 0.165, rM: 0.235, rE: 0.252, len: 0.28, c0: 0xb47e76, c1: 0xc28c82, lobes: 5, lMat: matTailLobe },
+      { rS: 0.242, rM: 0.278, rE: 0.268, len: 0.30, c0: 0xc28c82, c1: 0xce9d92, lobes: 6, lMat: matTailLobe },
+      { rS: 0.256, rM: 0.268, rE: 0.212, len: 0.28, c0: 0xd0a298, c1: 0xf4e4d6, lobes: 5, lMat: matTailCream },
     ];
 
     const tailSegments: THREE.Group[] = [];
@@ -793,79 +996,100 @@ export class FoxGirlCharacter {
     let prevLen = 0;
 
     for (const sp of segSpecs) {
-      const seg = createFluffyTailSegment(sp.rB, sp.rF, sp.len, sp.mat, matOutline, sp.tufts, sp.tuftMat);
-      seg.position.set(0, 0, -prevLen * 0.86);
+      const seg = createPlushTailSegment(
+        sp.rS,
+        sp.rM,
+        sp.rE,
+        sp.len,
+        sp.c0,
+        sp.c1,
+        matTailVert,
+        matSoftRim,
+        sp.lobes,
+        sp.lMat,
+      );
+      seg.position.set(0, 0, -prevLen * 0.80);
       parentTail.add(seg);
       tailSegments.push(seg);
       parentTail = seg;
       prevLen = sp.len;
     }
 
-    // Segment 5: Dramatic fluffy bright cream-white pointed tip (#f7ebe1)!
+    // Segment 5: BIG billowy plush bright cream-white fluffy curled tip (#f7ebe1 — ZERO flat cones, seamless join!)
     const tipGroup = new THREE.Group();
-    tipGroup.position.set(0, 0, -prevLen * 0.82);
-    const tipGeo = new THREE.ConeGeometry(0.185, 0.36, 12, 3);
+    tipGroup.position.set(0, 0, -prevLen * 0.74);
+
+    const tipLen = 0.48;
+    const tipGeo = new THREE.CylinderGeometry(1, 1, tipLen, 28, 16, false);
     tipGeo.rotateX(-Math.PI * 0.5);
-    tipGeo.translate(0, 0, -0.17);
+    tipGeo.translate(0, 0, -tipLen * 0.5);
     const tPos = tipGeo.attributes.position;
     for (let i = 0; i < tPos.count; i++) {
+      const x = tPos.getX(i);
+      const y = tPos.getY(i);
       const z = tPos.getZ(i);
-      const t = Math.max(0, Math.min(1, -z / 0.36));
-      const curveUp = Math.pow(t, 1.8) * 0.09; // cute fox-tip upward flick
-      const puff = 1 + Math.sin(t * Math.PI) * 0.16;
-      tPos.setX(i, tPos.getX(i) * puff);
-      tPos.setY(i, tPos.getY(i) * puff * 1.1 + curveUp);
+      const t = Math.max(0, Math.min(1, -z / tipLen));
+      // Seamless rounded plush bulb transitioning from r=0.205 -> belly 0.265 -> soft upturned tip
+      const r =
+        t < 0.34
+          ? 0.205 + Math.sin((t / 0.34) * Math.PI * 0.5) * 0.060
+          : Math.max(0.014, 0.265 * Math.pow(1 - (t - 0.34) / 0.66, 0.78));
+      const curveUp = Math.pow(t, 1.85) * 0.14;
+      tPos.setXYZ(i, x * r * 1.06, y * r * 1.12 + curveUp, z);
     }
     tipGeo.computeVertexNormals();
     const tipMesh = new THREE.Mesh(tipGeo, matTailCream);
     tipMesh.castShadow = true;
     tipMesh.receiveShadow = true;
     tipGroup.add(tipMesh);
-    addOutline(tipGroup, tipGeo, matOutline, 1.04);
+    addSoftRim(tipGroup, tipGeo, matSoftRim, 1.018);
 
-    // Extra side cream fur spikes at base of tip for iconic lush shape
-    const spikeGeo = new THREE.ConeGeometry(0.068, 0.21, 6);
-    spikeGeo.rotateX(-Math.PI * 0.58);
+    // Soft overlapping rounded cream fur plumes around tip base
+    const plumeGeo = createPlushFluffPuff(0.088, 0.22, 0.072);
+    plumeGeo.rotateX(-Math.PI * 0.56);
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2;
-      const spike = new THREE.Mesh(spikeGeo, matTailCream);
-      spike.position.set(Math.cos(ang) * 0.115, Math.sin(ang) * 0.12, -0.055);
-      spike.rotation.z = ang - Math.PI * 0.5;
-      spike.rotation.x = 0.28;
-      tipGroup.add(spike);
+      const plume = new THREE.Mesh(plumeGeo, matTailCream);
+      plume.position.set(Math.cos(ang) * 0.12, Math.sin(ang) * 0.13, -0.04);
+      plume.rotation.z = ang - Math.PI * 0.5;
+      plume.castShadow = true;
+      tipGroup.add(plume);
     }
 
     parentTail.add(tipGroup);
     tailSegments.push(tipGroup);
 
-    // --- Spin Attack Vortex Ribbon Cone (peach & cream glowing swirls) ---
+    // --- Glowing Peach & Gold Spin Vortex Ribbon Cone (UnrealBloom friendly!) ---
     const spinVortex = new THREE.Group();
     spinVortex.position.set(0, 0.85, 0);
     spinVortex.visible = false;
 
-    const vortexRingGeo = new THREE.CylinderGeometry(1.48, 0.92, 0.68, 32, 1, true);
+    const vortexRingGeo = new THREE.CylinderGeometry(1.52, 0.94, 0.72, 40, 1, true);
     const vortexRingMat = new THREE.MeshBasicMaterial({
       map: this.textures.spinRibbon,
+      color: new THREE.Color(1.25, 0.96, 0.72), // subtle HDR boost for gorgeous soft UnrealBloom!
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
+      toneMapped: false,
     });
-    vortexRingMat.userData.baseOpacity = 0.72;
+    vortexRingMat.userData.baseOpacity = 0.78;
     const vortexRing = new THREE.Mesh(vortexRingGeo, vortexRingMat);
     spinVortex.add(vortexRing);
 
-    const vortexInnerGeo = new THREE.TorusGeometry(1.18, 0.095, 8, 32);
+    const vortexInnerGeo = new THREE.TorusGeometry(1.2, 0.085, 10, 40);
     vortexInnerGeo.rotateX(Math.PI * 0.5);
     const vortexInnerMat = new THREE.MeshBasicMaterial({
-      color: 0xffe4be,
+      color: new THREE.Color(1.3, 1.08, 0.82),
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.68,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     });
-    vortexInnerMat.userData.baseOpacity = 0.62;
+    vortexInnerMat.userData.baseOpacity = 0.68;
     const vortexTorusA = new THREE.Mesh(vortexInnerGeo, vortexInnerMat);
     vortexTorusA.position.y = 0.14;
     const vortexTorusB = new THREE.Mesh(vortexInnerGeo, vortexInnerMat);
@@ -875,7 +1099,7 @@ export class FoxGirlCharacter {
     this.root.add(spinVortex);
 
     // --- Spirit Shield Aura + Floating Fox-Spirit Charm ---
-    const shieldGeo = new THREE.SphereGeometry(1.02, 24, 18);
+    const shieldGeo = new THREE.SphereGeometry(1.04, 28, 20);
     const shieldMat = new THREE.MeshBasicMaterial({
       map: this.textures.shieldOrb,
       color: 0xffddb0,
@@ -890,26 +1114,24 @@ export class FoxGirlCharacter {
     shieldAura.visible = false;
     this.root.add(shieldAura);
 
-    // Floating orbiting fox-spirit talisman charm!
     const shieldCharm = new THREE.Group();
     shieldCharm.visible = false;
     const charmCore = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.11, 0),
-      new THREE.MeshBasicMaterial({ color: 0xfff3cf }),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 1.15, 0.9), toneMapped: false }),
     );
     charmCore.scale.set(0.85, 1.35, 0.5);
     const charmHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.14, 0.018, 6, 16),
-      new THREE.MeshBasicMaterial({ color: 0xff9d66 }),
+      new THREE.TorusGeometry(0.14, 0.018, 8, 20),
+      new THREE.MeshBasicMaterial({ color: 0xff9d66, toneMapped: false }),
     );
-    // Tiny fox ears on charm!
-    const cEarGeo = new THREE.ConeGeometry(0.04, 0.085, 5);
+    const cEarGeo = createPlushFluffPuff(0.036, 0.088, 0.025);
     const cEarL = new THREE.Mesh(cEarGeo, new THREE.MeshBasicMaterial({ color: 0xffe4b8 }));
-    cEarL.position.set(0.05, 0.13, 0);
-    cEarL.rotation.z = -0.3;
+    cEarL.position.set(0.05, 0.09, 0);
+    cEarL.rotation.z = -0.32;
     const cEarR = new THREE.Mesh(cEarGeo, new THREE.MeshBasicMaterial({ color: 0xffe4b8 }));
-    cEarR.position.set(-0.05, 0.13, 0);
-    cEarR.rotation.z = 0.3;
+    cEarR.position.set(-0.05, 0.09, 0);
+    cEarR.rotation.z = 0.32;
     shieldCharm.add(charmCore, charmHalo, cEarL, cEarR);
     this.root.add(shieldCharm);
 
@@ -928,8 +1150,6 @@ export class FoxGirlCharacter {
     shadowRing.name = 'KiraDropShadowRing';
     shadowRing.position.set(0, 0.04, 0);
     shadowRing.renderOrder = 3;
-    // Attached to root by default so standalone previews display it;
-    // GameEngine may reparent it to scene and updateVisuals handles both!
     this.root.add(shadowRing);
 
     this.spinVortex = spinVortex;
@@ -978,11 +1198,9 @@ export class FoxGirlCharacter {
   }
 
   public updateVisuals(dt: number, state: PlayerState): void {
-    // Sync root transform from PlayerState
     this.root.position.set(state.pos.x, state.pos.y, state.pos.z);
     this.root.rotation.y = state.facingYaw;
 
-    // Invulnerability blink flicker
     if (state.invulnTimer > 0) {
       this.invulnClock += dt * 20;
       const blinkOn = Math.floor(this.invulnClock) % 2 === 0;
@@ -992,18 +1210,15 @@ export class FoxGirlCharacter {
       this.rig.bodyPivot.visible = true;
     }
 
-    // Hide Kira's mesh briefly when loaded inside a Blast Barrel
     if (state.inBarrelId !== null) {
       this.rig.bodyPivot.visible = false;
     }
 
-    // Run procedural animator & secondary spring physics
     this.animator.update(this.rig, dt, state, (expr) => {
       this.faceMat.map = this.textures.faces[expr];
       this.faceMat.needsUpdate = true;
     });
 
-    // Update Crash-4-style Drop Shadow Ring!
     const valid = state.shadowValid && state.inBarrelId === null;
     this.shadowRing.visible = valid;
     if (valid) {
@@ -1029,7 +1244,6 @@ export class FoxGirlCharacter {
         this.shadowRing.scale.setScalar(0.88);
         this.shadowMat.opacity = 0.72;
       } else {
-        // Keep a super clear landing indicator, gently shrinking only when very high
         const s = Math.max(0.62, 1.0 - heightAbove * 0.032);
         this.shadowRing.scale.setScalar(s);
         this.shadowMat.opacity = Math.max(0.48, 0.96 - heightAbove * 0.03);
@@ -1053,7 +1267,6 @@ export class FoxGirlCharacter {
       }
     });
 
-    // Also include shadowRing if reparented out of root
     if (this.shadowRing.geometry) geometries.add(this.shadowRing.geometry);
     materials.add(this.shadowMat);
 

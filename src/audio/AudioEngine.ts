@@ -360,17 +360,17 @@ function buildTracks(): Record<TrackName, TrackData> {
       stepsPerBeat: 2,
       totalSteps: 48,
       leadWave: 'triangle',
-      leadFilter: 3200,
-      leadVol: 0.32,
+      leadFilter: 4200,
+      leadVol: 0.36,
       leadDecay: 0.28,
       bassWave: 'triangle',
-      bassFilter: 500,
-      bassVol: 0.36,
+      bassFilter: 580,
+      bassVol: 0.38,
       chordWave: 'sine',
-      chordFilter: 1800,
-      chordVol: 0.14,
+      chordFilter: 1900,
+      chordVol: 0.13,
       arpWave: 'sine',
-      arpVol: 0.16,
+      arpVol: 0.18,
       lead: menuLead,
       harmony: menuHarmony,
       bass: menuBass,
@@ -383,17 +383,17 @@ function buildTracks(): Record<TrackName, TrackData> {
       totalSteps: 64,
       swing: 0.06,
       leadWave: 'triangle',
-      leadFilter: 3400,
-      leadVol: 0.3,
+      leadFilter: 4400,
+      leadVol: 0.35,
       leadDecay: 0.22,
       bassWave: 'triangle',
-      bassFilter: 650,
-      bassVol: 0.38,
+      bassFilter: 720,
+      bassVol: 0.4,
       chordWave: 'triangle',
-      chordFilter: 2200,
-      chordVol: 0.12,
+      chordFilter: 2300,
+      chordVol: 0.11,
       arpWave: 'sine',
-      arpVol: 0.16,
+      arpVol: 0.19,
       lead: l1Lead,
       harmony: l1Harmony,
       bass: l1Bass,
@@ -406,17 +406,17 @@ function buildTracks(): Record<TrackName, TrackData> {
       totalSteps: 64,
       swing: 0.1,
       leadWave: 'sawtooth',
-      leadFilter: 1900,
-      leadVol: 0.2,
-      leadDecay: 0.25,
+      leadFilter: 2600,
+      leadVol: 0.24,
+      leadDecay: 0.24,
       bassWave: 'triangle',
-      bassFilter: 700,
-      bassVol: 0.42,
+      bassFilter: 780,
+      bassVol: 0.44,
       chordWave: 'square',
-      chordFilter: 1400,
-      chordVol: 0.08,
+      chordFilter: 1550,
+      chordVol: 0.075,
       arpWave: 'triangle',
-      arpVol: 0.16,
+      arpVol: 0.19,
       lead: l2Lead,
       harmony: l2Harmony,
       bass: l2Bass,
@@ -428,17 +428,17 @@ function buildTracks(): Record<TrackName, TrackData> {
       stepsPerBeat: 2,
       totalSteps: 64,
       leadWave: 'sine',
-      leadFilter: 2800,
-      leadVol: 0.3,
-      leadDecay: 0.45,
+      leadFilter: 3400,
+      leadVol: 0.34,
+      leadDecay: 0.44,
       bassWave: 'sine',
-      bassFilter: 450,
-      bassVol: 0.34,
+      bassFilter: 520,
+      bassVol: 0.36,
       chordWave: 'triangle',
-      chordFilter: 1100,
-      chordVol: 0.15,
+      chordFilter: 1200,
+      chordVol: 0.14,
       arpWave: 'triangle',
-      arpVol: 0.15,
+      arpVol: 0.19,
       lead: l3Lead,
       harmony: l3Harmony,
       bass: l3Bass,
@@ -450,15 +450,15 @@ function buildTracks(): Record<TrackName, TrackData> {
       stepsPerBeat: 2,
       totalSteps: 64,
       leadWave: 'sawtooth',
-      leadFilter: 2600,
-      leadVol: 0.2,
+      leadFilter: 3400,
+      leadVol: 0.24,
       leadDecay: 0.22,
       bassWave: 'sawtooth',
-      bassFilter: 680,
-      bassVol: 0.26,
+      bassFilter: 780,
+      bassVol: 0.28,
       chordWave: 'sawtooth',
-      chordFilter: 1500,
-      chordVol: 0.1,
+      chordFilter: 1650,
+      chordVol: 0.095,
       lead: l4Lead,
       bass: l4Bass,
       chords: l4Chords,
@@ -469,17 +469,17 @@ function buildTracks(): Record<TrackName, TrackData> {
       stepsPerBeat: 2,
       totalSteps: 64,
       leadWave: 'square',
-      leadFilter: 2800,
-      leadVol: 0.18,
-      leadDecay: 0.3,
+      leadFilter: 3400,
+      leadVol: 0.22,
+      leadDecay: 0.28,
       bassWave: 'sawtooth',
-      bassFilter: 720,
-      bassVol: 0.26,
+      bassFilter: 800,
+      bassVol: 0.28,
       chordWave: 'triangle',
-      chordFilter: 1900,
-      chordVol: 0.14,
+      chordFilter: 2100,
+      chordVol: 0.13,
       arpWave: 'triangle',
-      arpVol: 0.15,
+      arpVol: 0.19,
       lead: l5Lead,
       harmony: l5Harmony,
       bass: l5Bass,
@@ -491,15 +491,15 @@ function buildTracks(): Record<TrackName, TrackData> {
       stepsPerBeat: 2,
       totalSteps: 64,
       leadWave: 'sawtooth',
-      leadFilter: 3000,
-      leadVol: 0.24,
+      leadFilter: 3600,
+      leadVol: 0.28,
       leadDecay: 0.22,
       bassWave: 'sawtooth',
-      bassFilter: 620,
-      bassVol: 0.3,
+      bassFilter: 740,
+      bassVol: 0.32,
       chordWave: 'sawtooth',
-      chordFilter: 1600,
-      chordVol: 0.12,
+      chordFilter: 1800,
+      chordVol: 0.11,
       lead: bLead,
       bass: bBass,
       chords: bChords,
@@ -543,11 +543,11 @@ export class AudioEngine {
       this.ctx = new AudioCtx();
 
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -10;
-      comp.knee.value = 18;
-      comp.ratio.value = 4;
-      comp.attack.value = 0.005;
-      comp.release.value = 0.15;
+      comp.threshold.value = -12;
+      comp.knee.value = 20;
+      comp.ratio.value = 3.5;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.14;
 
       this.masterGain = this.ctx.createGain();
       this.musicGain = this.ctx.createGain();
@@ -752,6 +752,13 @@ export class AudioEngine {
         this.tone(ctx, out, 'triangle', 320 * p, 90, t, 0.14, 0.2);
         break;
       }
+      case 'wall_jump': {
+        // Crisp rising percussive pop for snappy 2.5D wall-jump chains
+        this.tone(ctx, out, 'triangle', 340 * p, 840 * p, t, 0.1, 0.28);
+        this.tone(ctx, out, 'sine', 560 * p, 1180 * p, t + 0.018, 0.09, 0.18);
+        this.noiseBurst(ctx, out, t, 0.055, 2200 * p, 0.14, 'bandpass');
+        break;
+      }
       case 'ui_select': {
         this.tone(ctx, out, 'triangle', 740 * p, 980 * p, t, 0.065, 0.16);
         break;
@@ -775,8 +782,8 @@ export class AudioEngine {
     if (!this.masterGain || !this.musicGain || !this.sfxGain || !this.ctx) return;
     const now = this.ctx.currentTime;
     this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, now, 0.02);
-    this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.52, now, 0.03);
-    this.sfxGain.gain.setTargetAtTime(this.sfxVolume * 0.85, now, 0.02);
+    this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.56, now, 0.03);
+    this.sfxGain.gain.setTargetAtTime(this.sfxVolume * 0.88, now, 0.02);
   }
 
   private startScheduler(): void {
@@ -938,39 +945,41 @@ export class AudioEngine {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(145, time);
-        osc.frequency.exponentialRampToValueAtTime(42, time + 0.11);
-        g.gain.setValueAtTime(0.45 * vel, time);
+        osc.frequency.setValueAtTime(165, time);
+        osc.frequency.exponentialRampToValueAtTime(42, time + 0.1);
+        g.gain.setValueAtTime(0.54 * vel, time);
         g.gain.exponentialRampToValueAtTime(0.001, time + 0.16);
         osc.connect(g);
         g.connect(out);
         osc.start(time);
         osc.stop(time + 0.17);
+        // Subtle beater click for crisp punch
+        this.noiseBurst(ctx, out, time, 0.018, 2800, 0.09 * vel, 'bandpass');
         break;
       }
       case 'taiko': {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(105, time);
+        osc.frequency.setValueAtTime(118, time);
         osc.frequency.exponentialRampToValueAtTime(48, time + 0.24);
-        g.gain.setValueAtTime(0.5 * vel, time);
-        g.gain.exponentialRampToValueAtTime(0.001, time + 0.28);
+        g.gain.setValueAtTime(0.56 * vel, time);
+        g.gain.exponentialRampToValueAtTime(0.001, time + 0.29);
         osc.connect(g);
         g.connect(out);
         osc.start(time);
-        osc.stop(time + 0.3);
-        this.noiseBurst(ctx, out, time, 0.09, 600, 0.12 * vel, 'lowpass');
+        osc.stop(time + 0.31);
+        this.noiseBurst(ctx, out, time, 0.09, 720, 0.15 * vel, 'lowpass');
         break;
       }
       case 'snare': {
-        this.noiseBurst(ctx, out, time, 0.13, 1900, 0.26 * vel, 'bandpass');
+        this.noiseBurst(ctx, out, time, 0.125, 2200, 0.32 * vel, 'bandpass');
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(190, time);
-        osc.frequency.exponentialRampToValueAtTime(95, time + 0.08);
-        g.gain.setValueAtTime(0.2 * vel, time);
+        osc.frequency.setValueAtTime(210, time);
+        osc.frequency.exponentialRampToValueAtTime(98, time + 0.075);
+        g.gain.setValueAtTime(0.24 * vel, time);
         g.gain.exponentialRampToValueAtTime(0.001, time + 0.09);
         osc.connect(g);
         g.connect(out);
@@ -979,15 +988,15 @@ export class AudioEngine {
         break;
       }
       case 'hat': {
-        this.noiseBurst(ctx, out, time, 0.045, 7200, 0.12 * vel, 'highpass');
+        this.noiseBurst(ctx, out, time, 0.04, 8200, 0.14 * vel, 'highpass');
         break;
       }
       case 'open_hat': {
-        this.noiseBurst(ctx, out, time, 0.14, 6400, 0.11 * vel, 'highpass');
+        this.noiseBurst(ctx, out, time, 0.13, 7200, 0.13 * vel, 'highpass');
         break;
       }
       case 'shaker': {
-        this.noiseBurst(ctx, out, time, 0.055, 5200, 0.12 * vel, 'bandpass');
+        this.noiseBurst(ctx, out, time, 0.05, 5800, 0.14 * vel, 'bandpass');
         break;
       }
       case 'rim': {

@@ -24,6 +24,7 @@ export class InputManager {
   private prevGpJump = false;
   private prevGpSpin = false;
   private prevGpRoll = false;
+  private prevGpTriggerPound = false;
   private prevGpPhase = false;
   private prevGpPause = false;
   private prevGpReset = false;
@@ -89,6 +90,7 @@ export class InputManager {
       this.prevGpJump = false;
       this.prevGpSpin = false;
       this.prevGpRoll = false;
+      this.prevGpTriggerPound = false;
       this.prevGpPhase = false;
       this.prevGpPause = false;
       this.prevGpReset = false;
@@ -106,7 +108,6 @@ export class InputManager {
     window.addEventListener('gamepadconnected', this.onGamepadConnected);
     window.addEventListener('gamepaddisconnected', this.onGamepadDisconnected);
 
-    // Detect already-connected gamepad on startup
     this.scanExistingGamepad();
   }
 
@@ -145,18 +146,13 @@ export class InputManager {
   }
 
   public poll(playerGrounded = true): InputState {
-    // Keyboard movement
+    // 2.5D keyboard movement (Left/Right crisp on X; Up/Down kept for barrel aim / ground pound)
     let kbX = 0;
     let kbY = 0;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kbX -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kbX += 1;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kbY += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kbY -= 1;
-    const kbMag = Math.hypot(kbX, kbY);
-    if (kbMag > 1) {
-      kbX /= kbMag;
-      kbY /= kbMag;
-    }
 
     const kbJumpHeld = this.keys.has('Space');
     const kbJumpPressed = this.keyJustPressed.has('Space');
@@ -173,21 +169,19 @@ export class InputManager {
       this.keyJustPressed.has('ControlLeft') ||
       this.keyJustPressed.has('ControlRight') ||
       this.keyJustPressed.has('KeyC') ||
-      (!playerGrounded && this.keyJustPressed.has('KeyS'));
+      (!playerGrounded &&
+        (this.keyJustPressed.has('KeyS') || this.keyJustPressed.has('ArrowDown')));
     const kbPhasePressed =
       this.keyJustPressed.has('KeyE') || this.keyJustPressed.has('KeyQ');
     const kbPausePressed =
       this.keyJustPressed.has('Escape') || this.keyJustPressed.has('KeyP');
     const kbResetPressed = this.keyJustPressed.has('KeyR');
 
-    const kbCamX =
-      (this.keys.has('KeyL') ? 1 : 0) - (this.keys.has('KeyH') ? 1 : 0);
-
     // Clear edge-triggered keyboard buffers
     this.keyJustPressed.clear();
     this.mouseJustLeft = false;
 
-    // Gamepad poll
+    // Gamepad poll (Xbox layout)
     const gp = this.scanExistingGamepad();
     let gpX = 0;
     let gpY = 0;
@@ -206,7 +200,7 @@ export class InputManager {
       const [lx, ly] = applyRadialDeadzone(gp.axes[0] ?? 0, -(gp.axes[1] ?? 0), STICK_DEADZONE);
       const [rx, ry] = applyRadialDeadzone(gp.axes[2] ?? 0, -(gp.axes[3] ?? 0), STICK_DEADZONE);
 
-      // D-Pad fallback/additive
+      // D-Pad left/right/up/down
       let dpadX = 0;
       let dpadY = 0;
       if (getButton(gp, 14)) dpadX -= 1;
@@ -216,12 +210,15 @@ export class InputManager {
 
       gpX = Math.abs(lx) >= Math.abs(dpadX) ? lx : dpadX;
       gpY = Math.abs(ly) >= Math.abs(dpadY) ? ly : dpadY;
+      // Snap strong horizontal stick/dpad cleanly for razor-sharp 2.5D feel
+      if (Math.abs(gpX) > 0.85) gpX = Math.sign(gpX);
       gpCamX = rx;
       gpCamY = ry;
 
       const gpJump = getButton(gp, 0); // A
       const gpSpin = getButton(gp, 2); // X
       const gpRoll = getButton(gp, 1) || getButton(gp, 5); // B or RB
+      const gpTriggerPound = getButton(gp, 6) || getButton(gp, 7); // LT or RT
       const gpPhase = getButton(gp, 3) || getButton(gp, 4); // Y or LB
       const gpPause = getButton(gp, 9); // Start
       const gpReset = getButton(gp, 8); // Back/View
@@ -230,8 +227,13 @@ export class InputManager {
       gpJumpPressed = gpJump && !this.prevGpJump;
       gpSpinPressed = gpSpin && !this.prevGpSpin;
       const gpRollEdge = gpRoll && !this.prevGpRoll;
+      const gpTriggerEdge = gpTriggerPound && !this.prevGpTriggerPound;
+
       gpRollPressed = gpRollEdge && playerGrounded;
-      gpGroundPoundPressed = gpRollEdge && !playerGrounded;
+      // Ground Pound in mid-air via Down+B, B/RB, or LT/RT triggers
+      gpGroundPoundPressed =
+        !playerGrounded &&
+        (gpTriggerEdge || gpRollEdge || (gpY < -0.55 && gpRollEdge));
       gpPhasePressed = gpPhase && !this.prevGpPhase;
       gpPausePressed = gpPause && !this.prevGpPause;
       gpResetPressed = gpReset && !this.prevGpReset;
@@ -239,6 +241,7 @@ export class InputManager {
       this.prevGpJump = gpJump;
       this.prevGpSpin = gpSpin;
       this.prevGpRoll = gpRoll;
+      this.prevGpTriggerPound = gpTriggerPound;
       this.prevGpPhase = gpPhase;
       this.prevGpPause = gpPause;
       this.prevGpReset = gpReset;
@@ -251,6 +254,7 @@ export class InputManager {
         gpJumpPressed ||
         gpSpinPressed ||
         gpRollEdge ||
+        gpTriggerEdge ||
         gpPhasePressed ||
         gpPausePressed ||
         gpResetPressed;
@@ -266,7 +270,7 @@ export class InputManager {
     return {
       moveX,
       moveY,
-      camX: Math.abs(gpCamX) > 0.01 ? gpCamX : kbCamX,
+      camX: gpCamX,
       camY: gpCamY,
       jumpHeld: kbJumpHeld || gpJumpHeld,
       jumpPressed: kbJumpPressed || gpJumpPressed,
@@ -314,7 +318,7 @@ export class InputManager {
         void actuator.playEffect('dual-rumble', {
           startDelay: 0,
           duration: Math.max(20, Math.min(1000, durationMs)),
-          weakMagnitude: clamped * 0.75,
+          weakMagnitude: clamped * 0.72,
           strongMagnitude: clamped,
         });
       }

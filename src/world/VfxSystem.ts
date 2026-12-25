@@ -141,8 +141,9 @@ export class VfxSystem {
     });
     const mesh = new THREE.Mesh(horizontal ? this.flatRingGeo : this.ringGeo, mat);
     mesh.position.set(pos.x, pos.y, pos.z);
+    // In 2.5D side-scrolling view, orient main impact rings toward camera (+Z) so they read bold & vivid!
     if (horizontal) mesh.rotation.x = -Math.PI / 2;
-    else mesh.rotation.x = Math.PI / 2 + (Math.random() - 0.5) * 0.45;
+    else mesh.rotation.set(0, 0, Math.random() * Math.PI);
     mesh.scale.setScalar(scaleStart);
     this.pushParticle({
       obj: mesh,

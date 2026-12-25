@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   RUN_SPEED,
   SPIN_RADIUS,
@@ -36,7 +40,8 @@ type GameMode =
   | 'game_over'
   | 'victory_finale';
 
-const SAVE_KEY = 'kitsune_rush_3d_save_v1';
+const SAVE_KEY = 'kitsune_rush_25d_save_v2';
+const RESPAWN_FLASH_DURATION = 0.45;
 
 function createDefaultSave(): SaveData {
   const levels: Record<number, LevelProgress> = {};
@@ -48,6 +53,7 @@ function createDefaultSave(): SaveData {
       kiraComplete: false,
       starCrystals: [false, false, false],
       bestTimeSec: null,
+      bestDeaths: null,
     };
   }
   return {
@@ -92,10 +98,12 @@ function loadSave(): SaveData {
             bestGems: typeof p.bestGems === 'number' ? p.bestGems : 0,
             allCratesGem: Boolean(p.allCratesGem),
             kiraComplete: Boolean(p.kiraComplete),
-            starCrystals: Array.isArray(p.starCrystals) && p.starCrystals.length === 3
-              ? [Boolean(p.starCrystals[0]), Boolean(p.starCrystals[1]), Boolean(p.starCrystals[2])]
-              : [false, false, false],
+            starCrystals:
+              Array.isArray(p.starCrystals) && p.starCrystals.length === 3
+                ? [Boolean(p.starCrystals[0]), Boolean(p.starCrystals[1]), Boolean(p.starCrystals[2])]
+                : [false, false, false],
             bestTimeSec: typeof p.bestTimeSec === 'number' ? p.bestTimeSec : null,
+            bestDeaths: typeof p.bestDeaths === 'number' ? p.bestDeaths : null,
           };
         }
       }
@@ -108,9 +116,9 @@ function loadSave(): SaveData {
 
 function createInitialPlayer(spawn: Vec3): PlayerState {
   return {
-    pos: { x: spawn.x, y: spawn.y, z: spawn.z },
+    pos: { x: spawn.x, y: spawn.y, z: 0 },
     vel: { x: 0, y: 0, z: 0 },
-    facingYaw: Math.PI, // facing -Z into the level
+    facingYaw: Math.PI / 2, // facing right (+X) in 2.5D
     grounded: true,
     anim: 'idle',
     hp: 3,
@@ -145,6 +153,20 @@ export class GameEngine {
   private readonly hud: HudOverlay;
   private readonly menus: MenuScreens;
 
+  // Post-processing (UnrealBloom) with graceful fallback
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private useBloom = false;
+
+  // Dynamic lights tracking Kira across 280m+ levels
+  private shadowSunLight: THREE.DirectionalLight | null = null;
+  private shadowSunOffset = new THREE.Vector3(14, 24, 18);
+  private playerRimLight: THREE.PointLight | null = null;
+
+  // Fast checkpoint respawn flash
+  private readonly flashEl: HTMLDivElement;
+  private respawnFlashTimer = 0;
+
   private save: SaveData;
   private mode: GameMode = 'title';
   private activeLevel: LevelDefinition | null = null;
@@ -160,33 +182,43 @@ export class GameEngine {
   private props: InteractiveProps | null = null;
   private boss: BossController | null = null;
   private showcaseGroup: THREE.Group | null = null;
+  private showcasePetalTimer = 0;
+  private showcaseHalo: THREE.Mesh | null = null;
 
   // Counters & timers
   private crateGems = 0;
   private enemyGems = 0;
+  private deaths = 0;
   private elapsedSec = 0;
   private totalTime = 0;
   private hitStopTimer = 0;
   private comboCount = 0;
   private comboTimer = 0;
   private prevBarrelPos: Vec3 | null = null;
-  private victoryDanceTimer = 0;
+  private barrelZoomTimer = 0;
   private fireworkTimer = 0;
-  private prevPhaseInputMode: 'xbox' | 'keyboard' = 'keyboard';
   private lastGamepadConnected = false;
   private lastGamepadName = '';
   private rafId: number | null = null;
   private lastTimestamp = 0;
   private disposed = false;
 
-  // Reusable collider list
   private colliderBuffer: SolidBox[] = [];
 
   private readonly onResize = () => {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.cameraCtrl.setAspect(w / h);
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.setSize(w, h);
+    }
   };
 
   private readonly onFirstGesture = () => {
@@ -201,13 +233,14 @@ export class GameEngine {
     this.uiRoot = uiRoot;
     this.save = loadSave();
 
-    // Renderer tuned for vibrant stylized 3D + crisp shadows
+    // WebGL2 stylized renderer + ACES filmic tone mapping
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -217,6 +250,14 @@ export class GameEngine {
 
     this.scene = new THREE.Scene();
     this.cameraCtrl = new CameraController(window.innerWidth / Math.max(1, window.innerHeight));
+
+    // Setup EffectComposer + UnrealBloomPass with graceful fallback
+    this.initPostProcessing();
+
+    // Respawn flash element
+    this.flashEl = document.createElement('div');
+    this.flashEl.className = 'kr-respawn-flash';
+    this.uiRoot.appendChild(this.flashEl);
 
     this.input = new InputManager((connected, name) => {
       this.lastGamepadConnected = connected;
@@ -228,7 +269,6 @@ export class GameEngine {
       );
     });
 
-    // Apply saved audio settings
     this.audio.setMusicVolume(this.save.musicVolume);
     this.audio.setSfxVolume(this.save.sfxVolume);
     this.audio.setMuted(this.save.muted);
@@ -274,7 +314,7 @@ export class GameEngine {
       },
       onRestartCheckpoint: () => {
         this.audio.playSfx('ui_select');
-        this.respawnAtCheckpoint(true);
+        this.respawnAtCheckpoint(true, false);
         this.resumeGame();
       },
       onRestartLevel: () => {
@@ -310,10 +350,55 @@ export class GameEngine {
     window.addEventListener('pointerdown', this.onFirstGesture, { passive: true });
     window.addEventListener('keydown', this.onFirstGesture, { passive: true });
 
-    // Start on the live 3D Kira Title showcase
     this.showTitle();
     this.lastTimestamp = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  private initPostProcessing(): void {
+    try {
+      const w = Math.max(1, window.innerWidth);
+      const h = Math.max(1, window.innerHeight);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      const composer = new EffectComposer(this.renderer);
+      composer.setPixelRatio(dpr);
+      composer.setSize(w, h);
+
+      const renderPass = new RenderPass(this.scene, this.cameraCtrl.camera);
+      composer.addPass(renderPass);
+
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(w, h),
+        0.36, // strength (keeps neon/lanterns glowing without washing out Kira's face)
+        0.46, // radius
+        0.90 // threshold
+      );
+      composer.addPass(bloomPass);
+
+      const outputPass = new OutputPass();
+      composer.addPass(outputPass);
+
+      this.composer = composer;
+      this.bloomPass = bloomPass;
+      this.useBloom = true;
+    } catch {
+      this.composer = null;
+      this.bloomPass = null;
+      this.useBloom = false;
+    }
+  }
+
+  private renderFrame(): void {
+    if (this.useBloom && this.composer) {
+      try {
+        this.composer.render();
+        return;
+      } catch {
+        this.useBloom = false;
+      }
+    }
+    this.renderer.render(this.scene, this.cameraCtrl.camera);
   }
 
   private getRecommendedLevelId(): number {
@@ -377,10 +462,72 @@ export class GameEngine {
         }
       });
       this.showcaseGroup = null;
+      this.showcaseHalo = null;
     }
-    // Remove any leftover orphan lights/objects
+    this.shadowSunLight = null;
+    this.playerRimLight = null;
+
     while (this.scene.children.length > 0) {
       this.scene.remove(this.scene.children[0]);
+    }
+  }
+
+  private attachDynamicShadowAndRimLights(): void {
+    // Reuse biome's shadow-casting DirectionalLight if present, upgrading to 2048x2048
+    let sun: THREE.DirectionalLight | null = null;
+    this.scene.traverse((obj) => {
+      if (!sun && obj instanceof THREE.DirectionalLight && obj.castShadow) {
+        sun = obj;
+      }
+    });
+
+    if (!sun) {
+      sun = new THREE.DirectionalLight(0xfff2da, 1.35);
+      sun.position.set(16, 26, 18);
+      sun.castShadow = true;
+      this.scene.add(sun);
+    }
+
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -26;
+    sun.shadow.camera.right = 26;
+    sun.shadow.camera.top = 18;
+    sun.shadow.camera.bottom = -16;
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 110;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.035;
+    if (!sun.target.parent) {
+      this.scene.add(sun.target);
+    }
+    this.shadowSunOffset.set(14, 24, 18);
+    this.shadowSunLight = sun;
+
+    // Warm rim light following Kira so she pops cleanly against dark twilight/volcanic worlds
+    const rim = new THREE.PointLight(0xffb978, 2.8, 12, 1.5);
+    rim.position.set(this.player.pos.x - 1.0, this.player.pos.y + 2.2, 2.6);
+    this.scene.add(rim);
+    this.playerRimLight = rim;
+  }
+
+  private updateDynamicLights(): void {
+    if (this.shadowSunLight) {
+      const tx = this.player.pos.x + 2.0;
+      const ty = this.player.pos.y;
+      this.shadowSunLight.target.position.set(tx, ty, 0);
+      this.shadowSunLight.position.set(
+        tx + this.shadowSunOffset.x,
+        ty + this.shadowSunOffset.y,
+        this.shadowSunOffset.z
+      );
+    }
+    if (this.playerRimLight) {
+      const dir = this.player.facingYaw >= 0 ? 1 : -1;
+      this.playerRimLight.position.set(
+        this.player.pos.x - dir * 1.15,
+        this.player.pos.y + 2.35,
+        2.5
+      );
     }
   }
 
@@ -389,61 +536,188 @@ export class GameEngine {
     this.biomeEnv = buildBiomeEnvironment(this.scene, 'amber_forest');
     this.vfx = new VfxSystem(this.scene);
 
-    // Warm sunlit wooden/stone showcase pedestal for Kira
     const group = new THREE.Group();
-    const baseGeo = new THREE.CylinderGeometry(2.35, 2.7, 0.55, 32);
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: 0x3a2a2e,
-      roughness: 0.72,
+
+    // Lush sunlit forest stone & moss pedestal
+    const stoneBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.45, 2.95, 0.72, 36),
+      new THREE.MeshStandardMaterial({
+        color: 0x4f4842,
+        roughness: 0.85,
+        metalness: 0.05,
+      })
+    );
+    stoneBase.position.y = -0.38;
+    stoneBase.receiveShadow = true;
+    group.add(stoneBase);
+
+    const mossRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.22, 2.38, 0.22, 36),
+      new THREE.MeshStandardMaterial({
+        color: 0x5c8c42,
+        roughness: 0.82,
+        metalness: 0.02,
+      })
+    );
+    mossRing.position.y = 0.0;
+    mossRing.receiveShadow = true;
+    group.add(mossRing);
+
+    const topDeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.96, 2.02, 0.14, 36),
+      new THREE.MeshStandardMaterial({
+        color: 0xd9a86c,
+        roughness: 0.56,
+        metalness: 0.08,
+      })
+    );
+    topDeck.position.y = 0.06;
+    topDeck.receiveShadow = true;
+    group.add(topDeck);
+
+    // Brushed gold pedestal trim
+    const trim = new THREE.Mesh(
+      new THREE.TorusGeometry(2.02, 0.065, 14, 56),
+      new THREE.MeshStandardMaterial({
+        color: 0xffd45c,
+        emissive: 0xff9a3c,
+        emissiveIntensity: 0.55,
+        roughness: 0.28,
+        metalness: 0.78,
+      })
+    );
+    trim.rotation.x = Math.PI / 2;
+    trim.position.y = 0.11;
+    group.add(trim);
+
+    // Small sculpted bush tufts flanking pedestal (zero floating cones!)
+    const tuftMat = new THREE.MeshStandardMaterial({ color: 0x4a7f34, roughness: 0.85 });
+    const autumnMat = new THREE.MeshStandardMaterial({ color: 0xe67e22, roughness: 0.78 });
+    const tuftPositions: Array<[number, number, number, number, boolean]> = [
+      [-1.85, 0.22, -0.85, 0.34, false],
+      [-1.58, 0.18, -1.12, 0.24, true],
+      [1.82, 0.24, -0.78, 0.36, true],
+      [1.55, 0.16, -1.08, 0.24, false],
+    ];
+    for (const [x, y, z, r, isAutumn] of tuftPositions) {
+      const tuft = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(r, 1),
+        isAutumn ? autumnMat : tuftMat
+      );
+      tuft.position.set(x, y, z);
+      tuft.scale.set(1.2, 0.78, 1.0);
+      tuft.castShadow = true;
+      tuft.receiveShadow = true;
+      group.add(tuft);
+    }
+
+    // Grand glowing Torii Arch framing Kira behind the pedestal
+    const torii = new THREE.Group();
+    torii.position.set(0, 0, -2.55);
+
+    const vermilion = new THREE.MeshStandardMaterial({
+      color: 0xc92c2c,
+      emissive: 0x5c0a0a,
+      emissiveIntensity: 0.22,
+      roughness: 0.42,
       metalness: 0.12,
     });
-    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-    baseMesh.position.y = -0.28;
-    baseMesh.receiveShadow = true;
-    group.add(baseMesh);
-
-    const topGeo = new THREE.CylinderGeometry(2.15, 2.18, 0.14, 32);
-    const topMat = new THREE.MeshStandardMaterial({
-      color: 0xd9a86c,
-      roughness: 0.55,
-      metalness: 0.08,
+    const darkTrim = new THREE.MeshStandardMaterial({
+      color: 0x261d24,
+      roughness: 0.52,
+      metalness: 0.25,
     });
-    const topMesh = new THREE.Mesh(topGeo, topMat);
-    topMesh.position.y = 0.0;
-    topMesh.receiveShadow = true;
-    group.add(topMesh);
-
-    const rimGeo = new THREE.TorusGeometry(2.18, 0.075, 12, 48);
-    const rimMat = new THREE.MeshStandardMaterial({
-      color: 0xffd45c,
-      emissive: 0xff9a3c,
-      emissiveIntensity: 0.35,
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xffd56a,
+      emissive: 0xff9d2e,
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+      metalness: 0.85,
+    });
+    const lanternMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0b8,
+      emissive: 0xffa63d,
+      emissiveIntensity: 1.55,
       roughness: 0.3,
-      metalness: 0.75,
     });
-    const rimMesh = new THREE.Mesh(rimGeo, rimMat);
-    rimMesh.rotation.x = Math.PI / 2;
-    rimMesh.position.y = 0.06;
-    group.add(rimMesh);
 
-    // Floating decorative halo framing Kira well above the pedestal
-    const haloGeo = new THREE.TorusGeometry(1.08, 0.032, 12, 56);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xffe4a1,
-      transparent: true,
-      opacity: 0.42,
-    });
-    const halo = new THREE.Mesh(haloGeo, haloMat);
-    halo.position.set(0, 1.48, -0.95);
+    for (const side of [-1, 1]) {
+      const x = side * 1.9;
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.48, 12), darkTrim);
+      plinth.position.set(x, 0.24, 0);
+      torii.add(plinth);
+
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 4.15, 16), vermilion);
+      pillar.position.set(x, 2.32, 0);
+      pillar.castShadow = true;
+      torii.add(pillar);
+
+      // Hanging glowing paper lantern
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.38, 6), darkTrim);
+      cord.position.set(side * 1.48, 3.12, 0.22);
+      torii.add(cord);
+
+      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), lanternMat);
+      lantern.scale.set(0.9, 1.18, 0.9);
+      lantern.position.set(side * 1.48, 2.78, 0.22);
+      torii.add(lantern);
+
+      const lanternLight = new THREE.PointLight(0xffb454, 1.4, 6);
+      lanternLight.position.set(side * 1.48, 2.78, 0.45);
+      torii.add(lanternLight);
+    }
+
+    // Lower crossbeam (nuki)
+    const nuki = new THREE.Mesh(new THREE.BoxGeometry(4.85, 0.24, 0.26), vermilion);
+    nuki.position.set(0, 3.45, 0);
+    torii.add(nuki);
+
+    // Center gold plaque (gakuzuka)
+    const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.16), darkTrim);
+    plaque.position.set(0, 3.84, 0.04);
+    torii.add(plaque);
+    const plaqueEmblem = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.46, 0.18), goldMat);
+    plaqueEmblem.position.set(0, 3.84, 0.05);
+    torii.add(plaqueEmblem);
+
+    // Upper beam (kasagi) + cap
+    const kasagi = new THREE.Mesh(new THREE.BoxGeometry(5.55, 0.34, 0.48), vermilion);
+    kasagi.position.set(0, 4.3, 0);
+    torii.add(kasagi);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(5.88, 0.16, 0.58), darkTrim);
+    cap.position.set(0, 4.5, 0);
+    torii.add(cap);
+
+    // Slight ornamental tips curving up
+    for (const side of [-1, 1]) {
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.58), darkTrim);
+      tip.position.set(side * 3.04, 4.62, 0);
+      tip.rotation.z = side * 0.26;
+      torii.add(tip);
+    }
+
+    group.add(torii);
+
+    // Warm bloom halo floating cleanly behind Kira's shoulders (never clips pedestal rim)
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.90, 0.028, 14, 64),
+      new THREE.MeshBasicMaterial({
+        color: 0xffcf6e,
+        transparent: true,
+        opacity: 0.62,
+      })
+    );
+    halo.position.set(0, 1.56, -1.08);
     group.add(halo);
+    this.showcaseHalo = halo;
 
-    // Dedicated warm rim light to show off Kira's fur, hair & sweater
-    const keyLight = new THREE.DirectionalLight(0xfff1d6, 1.4);
-    keyLight.position.set(3.2, 4.5, 4.8);
+    // Balanced warm showcase lighting so Kira's eyes/face pop cleanly without bloom washout
+    const keyLight = new THREE.DirectionalLight(0xfff1d6, 0.92);
+    keyLight.position.set(3.2, 4.6, 5.4);
     group.add(keyLight);
 
-    const rimLight = new THREE.PointLight(0xffa65e, 3.0, 10);
-    rimLight.position.set(-2.5, 2.2, -2.0);
+    const rimLight = new THREE.PointLight(0xffa85c, 2.2, 11);
+    rimLight.position.set(-2.4, 2.4, -1.6);
     group.add(rimLight);
 
     this.showcaseGroup = group;
@@ -451,16 +725,17 @@ export class GameEngine {
 
     this.kira = new FoxGirlCharacter();
     this.kira.setExpression('happy');
-    this.kira.root.position.set(0, 0.07, 0);
+    this.kira.root.position.set(0, 0.13, 0);
     this.scene.add(this.kira.root);
     this.scene.add(this.kira.shadowRing);
 
-    this.player = createInitialPlayer({ x: 0, y: 0.07, z: 0 });
-    this.player.facingYaw = 0.15;
+    this.player = createInitialPlayer({ x: 0, y: 0.13, z: 0 });
+    this.player.facingYaw = 0.22;
     this.player.anim = 'idle';
-    this.player.groundShadowY = 0.07;
+    this.player.groundShadowY = 0.13;
     this.player.shadowValid = true;
-    this.cameraCtrl.updateShowcase(0, { x: 0, y: 1.05, z: 0 });
+    this.showcasePetalTimer = 0.1;
+    this.cameraCtrl.updateShowcase(0, { x: 0, y: 1.15, z: 0 });
   }
 
   public showTitle(): void {
@@ -497,25 +772,30 @@ export class GameEngine {
     this.biomeEnv = buildBiomeEnvironment(this.scene, level.biome);
     this.vfx = new VfxSystem(this.scene);
 
-    this.player = createInitialPlayer(level.spawn);
-    this.checkpointPos = { ...level.spawn };
+    this.player = createInitialPlayer({ x: level.spawn.x, y: level.spawn.y, z: 0 });
+    this.checkpointPos = { x: level.spawn.x, y: level.spawn.y, z: 0 };
     this.crateGems = 0;
     this.enemyGems = 0;
+    this.deaths = 0;
     this.elapsedSec = 0;
     this.hitStopTimer = 0;
     this.comboCount = 0;
     this.comboTimer = 0;
     this.prevBarrelPos = null;
-    this.victoryDanceTimer = 0;
+    this.barrelZoomTimer = 0;
+    this.respawnFlashTimer = 0;
+    this.flashEl.style.opacity = '0';
+
+    this.attachDynamicShadowAndRimLights();
 
     // Kira protagonist
     this.kira = new FoxGirlCharacter();
     this.kira.clearExpressionOverride();
-    this.kira.root.position.set(this.player.pos.x, this.player.pos.y, this.player.pos.z);
+    this.kira.root.position.set(this.player.pos.x, this.player.pos.y, 0);
     this.scene.add(this.kira.root);
     this.scene.add(this.kira.shadowRing);
 
-    // Interactive world props (platforms, barrels, collectibles, hazards, goal)
+    // Interactive world props
     this.props = new InteractiveProps(this.scene, level, this.vfx, {
       onGem: (count, pos) => {
         this.audio.playSfx('gem', 1 + Math.min(0.45, this.comboCount * 0.04));
@@ -589,7 +869,7 @@ export class GameEngine {
         this.damagePlayer(pos);
       },
       onCheckpoint: (pos: Vec3) => {
-        this.checkpointPos = { x: pos.x, y: pos.y + 0.6, z: pos.z };
+        this.checkpointPos = { x: pos.x, y: pos.y + 0.6, z: 0 };
         this.hud.showToast('¡Punto de control guardado!', 1800);
       },
       onHitStop: (sec: number) => {
@@ -601,7 +881,7 @@ export class GameEngine {
       },
     });
 
-    // Final Boss on Level 5
+    // World Boss (all 5 world finale levels: 1-4, 2-4, 3-4, 4-4, 5-4)
     if (level.hasBoss && level.bossConfig) {
       this.props.setGoalLocked(true);
       this.boss = new BossController(this.scene, level.bossConfig, this.vfx, {
@@ -612,25 +892,25 @@ export class GameEngine {
         },
         onShake: (intensity: number) => this.cameraCtrl.addShake(intensity, 0.3),
         onPhaseChange: (phase: number) => {
-          this.hud.showToast(`¡Lord Kitsunebi — Fase ${phase}!`, 2100);
+          this.hud.showToast(`¡${level.bossConfig?.name ?? 'Jefe'} — Fase ${phase}!`, 2100);
         },
       });
     }
 
+    this.updateDynamicLights();
     this.cameraCtrl.snapTo(this.player.pos, level.cameraZones);
-    this.audio.playTrack(this.trackForLevel(level.id));
-    this.hud.showToast(`${level.name}`, 2100);
+    this.audio.playTrack(this.trackForWorld(level.world));
+    this.hud.showToast(`${level.code} • ${level.name}`, 2100);
     this.updateHud();
   }
 
-  private trackForLevel(id: number): TrackName {
-    switch (id) {
+  private trackForWorld(world: 1 | 2 | 3 | 4 | 5): TrackName {
+    switch (world) {
       case 1: return 'level1';
       case 2: return 'level2';
       case 3: return 'level3';
       case 4: return 'level4';
       case 5: return 'level5';
-      default: return 'level1';
     }
   }
 
@@ -651,12 +931,60 @@ export class GameEngine {
     this.menus.hideAll();
   }
 
-  private respawnAtCheckpoint(restoreHp = false): void {
+  private resetBossEncounter(): void {
+    if (!this.activeLevel?.hasBoss || !this.activeLevel.bossConfig || !this.props) return;
+    const maybeReset = this.boss as unknown as { reset?: () => void } | null;
+    if (maybeReset && typeof maybeReset.reset === 'function') {
+      maybeReset.reset();
+    } else if (this.boss && !this.boss.isDefeated()) {
+      this.boss.dispose();
+      this.boss = new BossController(this.scene, this.activeLevel.bossConfig, this.vfx!, {
+        onSfx: (sfx: SfxName, pitch?: number) => this.audio.playSfx(sfx, pitch),
+        onRumble: (intensity: number, ms: number) => this.input.rumble(intensity, ms),
+        onHitStop: (sec: number) => {
+          this.hitStopTimer = Math.max(this.hitStopTimer, sec);
+        },
+        onShake: (intensity: number) => this.cameraCtrl.addShake(intensity, 0.3),
+        onPhaseChange: (phase: number) => {
+          this.hud.showToast(`¡${this.activeLevel?.bossConfig?.name ?? 'Jefe'} — Fase ${phase}!`, 2100);
+        },
+      });
+    }
+    this.props.setGoalLocked(true);
+    this.audio.playTrack(this.trackForWorld(this.activeLevel.world));
+  }
+
+  private respawnAtCheckpoint(restoreHp = true, countAsDeath = false): void {
     if (!this.activeLevel) return;
+
+    if (countAsDeath) {
+      this.deaths += 1;
+    }
+
+    // Trigger crisp 0.45s golden-white flash
+    this.respawnFlashTimer = RESPAWN_FLASH_DURATION;
+    this.flashEl.style.opacity = '0.92';
+
+    // Refresh crumbling platforms if props exposes helper
+    const maybeProps = this.props as unknown as {
+      resetCrumbling?: () => void;
+      resetCrumblingPlatforms?: () => void;
+    } | null;
+    if (maybeProps?.resetCrumblingPlatforms) {
+      maybeProps.resetCrumblingPlatforms();
+    } else if (maybeProps?.resetCrumbling) {
+      maybeProps.resetCrumbling();
+    }
+
+    // Reset boss if died inside an active boss room
+    if (this.boss && this.boss.isActive() && !this.boss.isDefeated()) {
+      this.resetBossEncounter();
+    }
+
     this.player.pos = {
       x: this.checkpointPos.x,
       y: this.checkpointPos.y + 0.5,
-      z: this.checkpointPos.z,
+      z: 0,
     };
     this.player.vel = { x: 0, y: 0, z: 0 };
     this.player.grounded = false;
@@ -664,17 +992,21 @@ export class GameEngine {
     this.player.groundPounding = false;
     this.player.tailGliding = false;
     this.player.doubleJumpUsed = false;
+    this.player.wallSliding = false;
     this.player.spinTimer = 0;
     this.player.rollTimer = 0;
-    this.player.invulnTimer = 1.6;
+    this.player.invulnTimer = 1.45;
+    this.barrelZoomTimer = 0;
+    this.prevBarrelPos = null;
     if (restoreHp) {
       this.player.hp = this.player.maxHp;
     }
     this.physics.reset();
+    this.updateDynamicLights();
     this.cameraCtrl.snapTo(this.player.pos, this.activeLevel.cameraZones);
     this.vfx?.emit({
       type: 'sparkle',
-      pos: { x: this.player.pos.x, y: this.player.pos.y + 0.9, z: this.player.pos.z },
+      pos: { x: this.player.pos.x, y: this.player.pos.y + 0.9, z: 0 },
       color: 0xffd45c,
       scale: 1.0,
     });
@@ -684,42 +1016,40 @@ export class GameEngine {
     if (this.player.invulnTimer > 0 || this.player.inBarrelId || this.mode !== 'playing') return;
 
     this.input.rumble(0.8, 220);
-    this.cameraCtrl.addShake(0.45, 0.28);
+    this.cameraCtrl.addShake(0.45, 0.26);
     this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
     this.vfx?.emit({
       type: 'hurt_stars',
-      pos: { x: this.player.pos.x, y: this.player.pos.y + 1.2, z: this.player.pos.z },
+      pos: { x: this.player.pos.x, y: this.player.pos.y + 1.2, z: 0 },
       scale: 1.0,
     });
 
     if (sourcePos) {
       const dx = this.player.pos.x - sourcePos.x;
-      const dz = this.player.pos.z - sourcePos.z;
-      const dist = Math.max(0.01, Math.hypot(dx, dz));
-      this.player.vel.x = (dx / dist) * 7.5;
-      this.player.vel.z = (dz / dist) * 7.5;
-      this.player.vel.y = 9.0;
+      const knockDir = dx === 0 ? (this.player.facingYaw >= 0 ? -1 : 1) : Math.sign(dx);
+      this.player.vel.x = knockDir * 8.2;
+      this.player.vel.y = 9.4;
       this.player.grounded = false;
     }
 
     if (this.player.hasShield) {
       this.player.hasShield = false;
-      this.player.invulnTimer = 1.8;
+      this.player.invulnTimer = 1.7;
       this.audio.playSfx('hurt', 1.25);
       this.hud.showToast('¡El Escudo Espiritual te protegió!', 1700);
       return;
     }
 
     this.player.hp = Math.max(0, this.player.hp - 1);
-    this.player.invulnTimer = 1.85;
+    this.player.invulnTimer = 1.65;
     this.player.anim = 'hurt';
     this.kira?.setExpression('hurt');
     this.audio.playSfx('hurt');
 
     if (this.player.hp <= 0) {
-      this.mode = 'game_over';
-      this.hud.hide();
-      this.menus.showGameOver();
+      // Fast snappy checkpoint respawn (increments deaths, refreshes crumbling/boss)
+      this.respawnAtCheckpoint(true, true);
+      this.hud.showToast('¡De vuelta al punto de control!', 1300);
     }
   }
 
@@ -730,7 +1060,6 @@ export class GameEngine {
     this.kira?.setExpression('happy');
     this.audio.playSfx('victory');
     this.input.rumble(0.55, 280);
-    this.victoryDanceTimer = 0.0;
     this.fireworkTimer = 0.0;
 
     const collected = this.props.getCollectedState();
@@ -746,6 +1075,7 @@ export class GameEngine {
       kiraComplete: false,
       starCrystals: [false, false, false] as [boolean, boolean, boolean],
       bestTimeSec: null,
+      bestDeaths: null,
     };
 
     this.save.levels[this.activeLevel.id] = {
@@ -762,6 +1092,10 @@ export class GameEngine {
         prev.bestTimeSec === null
           ? this.elapsedSec
           : Math.min(prev.bestTimeSec, this.elapsedSec),
+      bestDeaths:
+        prev.bestDeaths === null
+          ? this.deaths
+          : Math.min(prev.bestDeaths, this.deaths),
     };
 
     if (this.activeLevel.id >= this.save.unlockedLevel && this.activeLevel.id < LEVELS.length) {
@@ -771,7 +1105,7 @@ export class GameEngine {
 
     const result: LevelCompleteResult = {
       levelId: this.activeLevel.id,
-      levelName: this.activeLevel.name,
+      levelName: `${this.activeLevel.code} • ${this.activeLevel.name}`,
       gems: totalGemsEarned,
       totalGems: collected.totalGems,
       cratesBroken: crateCounts.broken,
@@ -805,9 +1139,9 @@ export class GameEngine {
     this.input.rumble(0.28, 70);
     this.vfx?.emit({
       type: 'phase_burst',
-      pos: { x: this.player.pos.x, y: this.player.pos.y + 0.9, z: this.player.pos.z },
+      pos: { x: this.player.pos.x, y: this.player.pos.y + 0.9, z: 0 },
       color: next === 'magenta' ? 0xff3ca6 : 0x22e6f5,
-      scale: 1.2,
+      scale: 1.25,
     });
   }
 
@@ -822,8 +1156,7 @@ export class GameEngine {
       for (const hint of this.activeLevel.tutorialHints) {
         const dx = this.player.pos.x - hint.pos.x;
         const dy = this.player.pos.y - hint.pos.y;
-        const dz = this.player.pos.z - hint.pos.z;
-        if (dx * dx + dy * dy + dz * dz <= hint.radius * hint.radius) {
+        if (dx * dx + dy * dy <= hint.radius * hint.radius) {
           activeHint = inputMode === 'xbox' ? hint.textXbox : hint.textKb;
           break;
         }
@@ -832,10 +1165,12 @@ export class GameEngine {
 
     const hudState: HudState = {
       levelId: this.activeLevel.id,
+      levelCode: this.activeLevel.code,
       levelName: this.activeLevel.name,
       hp: this.player.hp,
       maxHp: this.player.maxHp,
       hasShield: this.player.hasShield,
+      deaths: this.deaths,
       gems: collected.gems + this.crateGems + this.enemyGems,
       totalGems: collected.totalGems,
       cratesBroken: crateCounts.broken,
@@ -867,7 +1202,6 @@ export class GameEngine {
     if (!this.activeLevel || !this.props || !this.crates || !this.enemies || !this.kira) return;
 
     const input = this.input.poll(this.player.grounded);
-    this.prevPhaseInputMode = input.inputMode;
     this.lastGamepadConnected = input.gamepadConnected;
     this.lastGamepadName = input.gamepadName;
 
@@ -877,8 +1211,12 @@ export class GameEngine {
     }
     if (input.resetCheckpointPressed) {
       this.audio.playSfx('ui_select', 0.9);
-      this.respawnAtCheckpoint(false);
+      this.respawnAtCheckpoint(true, false);
       return;
+    }
+
+    if (this.barrelZoomTimer > 0) {
+      this.barrelZoomTimer = Math.max(0, this.barrelZoomTimer - dt);
     }
 
     if (this.hitStopTimer > 0) {
@@ -893,7 +1231,8 @@ export class GameEngine {
         input.camY,
         this.boss?.isActive() && !this.boss.isDefeated()
           ? this.activeLevel.bossConfig?.arenaCenter ?? null
-          : null
+          : null,
+        Boolean(this.player.inBarrelId || this.barrelZoomTimer > 0)
       );
       return;
     }
@@ -908,7 +1247,7 @@ export class GameEngine {
       this.togglePhase();
     }
 
-    // Build combined collider array for Physics
+    // Build combined collider array for 2.5D XY Physics
     const activePlats = this.props.getActivePlatforms();
     const cratePlats = this.crates.getSolidColliders();
     this.colliderBuffer.length = 0;
@@ -939,7 +1278,6 @@ export class GameEngine {
       });
     }
 
-    // Update physics unless tucked inside a Blast Barrel
     if (!this.player.inBarrelId) {
       const worldMove = this.cameraCtrl.getWorldMoveVector(input.moveX, input.moveY);
       const events = this.physics.step(
@@ -951,18 +1289,17 @@ export class GameEngine {
         true
       );
 
-      // Physics events -> audio / VFX / rumble / crate interactions
       if (events.jumped) {
         this.audio.playSfx('jump');
-        this.vfx?.emit({ type: 'dust', pos: { ...this.player.pos }, scale: 0.7 });
+        this.vfx?.emit({ type: 'dust', pos: { ...this.player.pos }, scale: 0.72 });
       }
       if (events.doubleJumped) {
         this.audio.playSfx('double_jump');
         this.vfx?.emit({ type: 'sparkle', pos: { ...this.player.pos }, color: 0xffe49c, scale: 0.85 });
       }
       if (events.wallJumped) {
-        this.audio.playSfx('jump', 1.25);
-        this.vfx?.emit({ type: 'dust', pos: { ...this.player.pos }, scale: 0.8 });
+        this.audio.playSfx('wall_jump');
+        this.vfx?.emit({ type: 'dust', pos: { ...this.player.pos }, scale: 0.85 });
       }
       if (events.beganGliding) {
         this.audio.playSfx('glide');
@@ -975,14 +1312,14 @@ export class GameEngine {
         this.audio.playSfx('spin');
         this.vfx?.emit({
           type: 'spin_ring',
-          pos: { x: this.player.pos.x, y: this.player.pos.y + 0.9, z: this.player.pos.z },
+          pos: { x: this.player.pos.x, y: this.player.pos.y + 0.9, z: 0 },
           color: 0xffb36b,
           scale: 1.0,
         });
       }
       if (events.rollStarted) {
         this.audio.playSfx('roll');
-        this.cameraCtrl.punchFov(6, 0.25);
+        this.cameraCtrl.punchFov(3.5, 0.24);
         this.vfx?.emit({ type: 'dust', pos: { ...this.player.pos }, scale: 0.9 });
       }
       if (events.groundPoundStarted) {
@@ -994,17 +1331,16 @@ export class GameEngine {
         this.input.rumble(0.55, 130);
         this.vfx?.emit({
           type: 'shockwave',
-          pos: { x: this.player.pos.x, y: this.player.pos.y + 0.08, z: this.player.pos.z },
+          pos: { x: this.player.pos.x, y: this.player.pos.y + 0.08, z: 0 },
           color: 0xffcf6e,
-          scale: 1.2,
+          scale: 1.25,
         });
-        this.crates.onPlayerGroundPound(this.player.pos, 2.2);
-        this.enemies.damageInRadius(this.player.pos, 2.6);
+        this.crates.onPlayerGroundPound(this.player.pos, 2.25);
+        this.enemies.damageInRadius(this.player.pos, 2.65);
       } else if (events.landed && events.landSpeed > 6) {
         this.vfx?.emit({ type: 'dust', pos: { ...this.player.pos }, scale: 0.65 });
       }
 
-      // Crate step / stomp / head bonk hooks
       if (events.activePlatformId) {
         this.crates.onPlayerStep(events.activePlatformId);
       }
@@ -1017,14 +1353,12 @@ export class GameEngine {
         this.crates.onPlayerStomp(boxId);
       }
 
-      // Active spin / roll hitbox against crates & enemies
       if (this.player.spinTimer > 0 || this.player.rollTimer > 0) {
         const radius = this.player.spinTimer > 0 ? SPIN_RADIUS : 1.05;
         this.crates.onPlayerSpinOrRoll(this.player.pos, radius);
         this.enemies.damageInRadius(this.player.pos, radius);
       }
 
-      // Keep Kira's face expression fresh
       if (this.player.invulnTimer <= 0.6) {
         if (this.player.spinTimer > 0 || this.player.groundPounding || this.player.rollTimer > 0) {
           this.kira.setExpression('determined');
@@ -1032,14 +1366,15 @@ export class GameEngine {
           this.kira.clearExpressionOverride();
         }
       }
-    } else {
-      // Slightly decay invuln timer in barrel
-      if (this.player.invulnTimer > 0) {
-        this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
-      }
+    } else if (this.player.invulnTimer > 0) {
+      this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
     }
 
-    // Update InteractiveProps (platforms, barrels, hazards, collectibles, checkpoints, goal)
+    // Ensure Z=0 lock before updating props/entities
+    this.player.pos.z = 0;
+    this.player.vel.z = 0;
+
+    // Update InteractiveProps
     const propRes = this.props.update(dt, this.totalTime, this.player, input);
     if (propRes.enterBarrelId) {
       this.player.inBarrelId = propRes.enterBarrelId;
@@ -1050,22 +1385,23 @@ export class GameEngine {
       this.player.tailGliding = false;
       const bDef = this.activeLevel.barrels.find((b) => b.id === propRes.enterBarrelId);
       if (bDef) {
-        this.prevBarrelPos = { ...bDef.pos };
-        this.player.pos = { x: bDef.pos.x, y: bDef.pos.y - 0.6, z: bDef.pos.z };
+        this.prevBarrelPos = { x: bDef.pos.x, y: bDef.pos.y, z: 0 };
+        this.player.pos = { x: bDef.pos.x, y: bDef.pos.y - 0.6, z: 0 };
       }
     }
     if (propRes.exitBarrel && propRes.launchVel) {
       this.player.inBarrelId = null;
       if (this.prevBarrelPos) {
         this.player.pos.x = this.prevBarrelPos.x;
-        this.player.pos.y = this.prevBarrelPos.y - 0.3;
-        this.player.pos.z = this.prevBarrelPos.z;
+        this.player.pos.y = this.prevBarrelPos.y - 0.2;
+        this.player.pos.z = 0;
       }
-      this.player.vel = { ...propRes.launchVel };
+      this.player.vel = { x: propRes.launchVel.x, y: propRes.launchVel.y, z: 0 };
       this.player.grounded = false;
       this.player.doubleJumpUsed = false;
-      this.player.facingYaw = Math.atan2(propRes.launchVel.x, propRes.launchVel.z);
-      this.cameraCtrl.punchFov(10, 0.38);
+      this.player.facingYaw = propRes.launchVel.x >= 0 ? Math.PI / 2 : -Math.PI / 2;
+      this.barrelZoomTimer = 0.85;
+      this.cameraCtrl.punchFov(5.5, 0.36);
       this.prevBarrelPos = null;
     }
     if (propRes.bounceVelY && propRes.bounceVelY > this.player.vel.y) {
@@ -1078,7 +1414,7 @@ export class GameEngine {
       this.damagePlayer();
     }
     if (propRes.checkpointActivated) {
-      this.checkpointPos = { ...propRes.checkpointActivated.pos };
+      this.checkpointPos = { x: propRes.checkpointActivated.pos.x, y: propRes.checkpointActivated.pos.y, z: 0 };
       this.hud.showToast('¡Punto de control guardado!', 1800);
     }
     if (propRes.reachedGoal) {
@@ -1099,19 +1435,29 @@ export class GameEngine {
       this.damagePlayer();
     }
 
-    // Update Level 5 Boss (Lord Kitsunebi)
+    // World Boss Trigger & Update (for all 5 worlds' -4 finale stages)
     if (this.boss && this.activeLevel.bossConfig) {
       const bc = this.activeLevel.bossConfig;
       if (!this.boss.isActive() && !this.boss.isDefeated()) {
         const dx = this.player.pos.x - bc.arenaCenter.x;
-        const dz = this.player.pos.z - bc.arenaCenter.z;
-        if (dx * dx + dz * dz <= (bc.arenaRadius + 3.5) * (bc.arenaRadius + 3.5)) {
+        if (Math.abs(dx) <= bc.arenaRadius + 2.5) {
           this.boss.activate();
           this.audio.playTrack('boss');
-          this.hud.showToast('¡LORD KITSUNEBI DESPIERTA!', 2400);
+          this.hud.showToast(`¡${bc.name.toUpperCase()}!`, 2400);
         }
       }
       if (this.boss.isActive() && !this.boss.isDefeated()) {
+        // Softly keep Kira inside arena left/right bounds during boss fight
+        const minArenaX = bc.arenaCenter.x - bc.arenaRadius + 0.6;
+        const maxArenaX = bc.arenaCenter.x + bc.arenaRadius - 0.6;
+        if (this.player.pos.x < minArenaX) {
+          this.player.pos.x = minArenaX;
+          if (this.player.vel.x < 0) this.player.vel.x = 0;
+        } else if (this.player.pos.x > maxArenaX) {
+          this.player.pos.x = maxArenaX;
+          if (this.player.vel.x > 0) this.player.vel.x = 0;
+        }
+
         const bossRes = this.boss.update(dt, this.player);
         if (bossRes.bouncePlayerVelY) {
           this.player.vel.y = bossRes.bouncePlayerVelY;
@@ -1124,15 +1470,15 @@ export class GameEngine {
         if (bossRes.justDefeated) {
           this.props.setGoalLocked(false);
           this.audio.playSfx('victory', 1.05);
-          this.audio.playTrack('level5');
-          this.hud.showToast('¡Lord Kitsunebi derrotado! ¡Portal Torii abierto!', 3000);
+          this.audio.playTrack(this.trackForWorld(this.activeLevel.world));
+          this.hud.showToast(`¡${bc.name} derrotado! ¡Portal Torii abierto!`, 3000);
           for (let i = 0; i < 4; i++) {
             this.vfx?.emit({
               type: 'firework',
               pos: {
-                x: bc.arenaCenter.x + (Math.random() - 0.5) * 10,
+                x: bc.arenaCenter.x + (Math.random() - 0.5) * 12,
                 y: bc.arenaCenter.y + 4 + Math.random() * 4,
-                z: bc.arenaCenter.z + (Math.random() - 0.5) * 10,
+                z: 0,
               },
               color: i % 2 === 0 ? 0xffd45c : 0xff4fa3,
               scale: 1.4,
@@ -1142,25 +1488,18 @@ export class GameEngine {
       }
     }
 
-    // Fall out of bounds check
+    // Void fall -> fast snappy checkpoint respawn (increments deaths)
     if (this.player.pos.y < this.activeLevel.killY) {
       this.audio.playSfx('hurt', 0.8);
       this.input.rumble(0.7, 200);
-      this.player.hp = Math.max(0, this.player.hp - 1);
-      if (this.player.hp <= 0) {
-        this.mode = 'game_over';
-        this.hud.hide();
-        this.menus.showGameOver();
-        return;
-      } else {
-        this.respawnAtCheckpoint(false);
-        this.hud.showToast('¡Cuidado con el vacío!', 1500);
-      }
+      this.respawnAtCheckpoint(true, true);
+      this.hud.showToast('¡Cuidado con el vacío!', 1300);
+      return;
     }
 
-    // Update speedRatio for animator + sync visuals
-    this.player.speedRatio = Math.min(1.5, Math.hypot(this.player.vel.x, this.player.vel.z) / RUN_SPEED);
+    this.player.speedRatio = Math.min(1.5, Math.abs(this.player.vel.x) / RUN_SPEED);
     this.kira.updateVisuals(dt, this.player);
+    this.updateDynamicLights();
     this.biomeEnv?.update(dt, this.totalTime, this.player.pos);
     this.vfx?.update(dt);
 
@@ -1175,7 +1514,8 @@ export class GameEngine {
       this.activeLevel.cameraZones,
       input.camX,
       input.camY,
-      bossFocus
+      bossFocus,
+      Boolean(this.player.inBarrelId || this.barrelZoomTimer > 0)
     );
 
     this.updateHud();
@@ -1188,19 +1528,45 @@ export class GameEngine {
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
     this.totalTime += dt;
 
+    // Fade respawn flash smoothly
+    if (this.respawnFlashTimer > 0) {
+      this.respawnFlashTimer = Math.max(0, this.respawnFlashTimer - dt);
+      const t = this.respawnFlashTimer / RESPAWN_FLASH_DURATION;
+      this.flashEl.style.opacity = (t * t * 0.92).toFixed(3);
+    }
+
     if (this.mode === 'title' || this.mode === 'world_map' || this.mode === 'victory_finale') {
       if (this.kira) {
-        // Gentle continuous showcase turntable (starts facing forward at t=0)
         this.player.facingYaw =
           this.mode === 'title'
-            ? this.totalTime * 0.48
-            : Math.sin(this.totalTime * 0.45) * 0.78;
+            ? Math.sin(this.totalTime * 0.55) * 0.42
+            : Math.sin(this.totalTime * 0.45) * 0.65;
         this.player.anim = 'idle';
         this.kira.updateVisuals(dt, this.player);
       }
+      if (this.showcaseHalo) {
+        this.showcaseHalo.rotation.z = this.totalTime * 0.3;
+        const pulse = 1 + Math.sin(this.totalTime * 2.0) * 0.035;
+        this.showcaseHalo.scale.set(pulse, pulse, 1);
+      }
+      // Drifting golden petals / firefly sparkles around the sunlit Torii diorama
+      this.showcasePetalTimer -= dt;
+      if (this.showcasePetalTimer <= 0 && this.vfx) {
+        this.showcasePetalTimer = 0.28;
+        this.vfx.emit({
+          type: 'sparkle',
+          pos: {
+            x: (Math.random() - 0.5) * 4.8,
+            y: 0.9 + Math.random() * 2.8,
+            z: -1.6 + Math.random() * 2.4,
+          },
+          color: Math.random() > 0.35 ? 0xffd56a : 0xffa65e,
+          scale: 0.55,
+        });
+      }
       this.biomeEnv?.update(dt, this.totalTime, { x: 0, y: 0, z: 0 });
       this.vfx?.update(dt);
-      this.cameraCtrl.updateShowcase(this.totalTime, { x: 0, y: 1.02, z: 0 });
+      this.cameraCtrl.updateShowcase(this.totalTime, { x: 0, y: 1.15, z: 0 });
       if (this.mode === 'victory_finale') {
         this.fireworkTimer -= dt;
         if (this.fireworkTimer <= 0) {
@@ -1224,10 +1590,8 @@ export class GameEngine {
       if (inp.pausePressed) {
         this.resumeGame();
       }
-      // Subtle ambient motion while paused
       this.biomeEnv?.update(dt * 0.25, this.totalTime, this.player.pos);
     } else if (this.mode === 'level_complete') {
-      this.victoryDanceTimer += dt;
       this.fireworkTimer -= dt;
       if (this.fireworkTimer <= 0 && this.vfx) {
         this.fireworkTimer = 0.55;
@@ -1236,7 +1600,7 @@ export class GameEngine {
           pos: {
             x: this.player.pos.x + (Math.random() - 0.5) * 8,
             y: this.player.pos.y + 3.5 + Math.random() * 3,
-            z: this.player.pos.z + (Math.random() - 0.5) * 6,
+            z: 0,
           },
           color: Math.random() > 0.5 ? 0xffd45c : 0x5ef2ff,
           scale: 1.2,
@@ -1244,11 +1608,12 @@ export class GameEngine {
       }
       this.player.facingYaw += dt * 1.4;
       this.kira?.updateVisuals(dt, this.player);
+      this.updateDynamicLights();
       this.biomeEnv?.update(dt, this.totalTime, this.player.pos);
       this.vfx?.update(dt);
     }
 
-    this.renderer.render(this.scene, this.cameraCtrl.camera);
+    this.renderFrame();
     this.rafId = requestAnimationFrame(this.loop);
   };
 
@@ -1262,10 +1627,14 @@ export class GameEngine {
     window.removeEventListener('pointerdown', this.onFirstGesture);
     window.removeEventListener('keydown', this.onFirstGesture);
     this.clearScene();
+    if (this.flashEl.parentElement) {
+      this.flashEl.parentElement.removeChild(this.flashEl);
+    }
     this.input.dispose();
     this.audio.dispose();
     this.hud.dispose();
     this.menus.dispose();
+    this.composer?.dispose();
     this.renderer.dispose();
   }
 }

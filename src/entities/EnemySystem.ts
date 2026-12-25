@@ -23,6 +23,7 @@ interface EnemyRuntime {
   dyingTimer: number;
   radius: number;
   height: number;
+  facingRight: boolean;
 }
 
 export class EnemySystem {
@@ -66,7 +67,7 @@ export class EnemySystem {
 
   private createEnemy(def: EnemyDef): void {
     const root = new THREE.Group();
-    root.position.set(def.pos.x, def.pos.y, def.pos.z);
+    root.position.set(def.pos.x, def.pos.y, 0);
 
     let body: THREE.Object3D;
     let extraSpinObj: THREE.Object3D | undefined;
@@ -75,15 +76,15 @@ export class EnemySystem {
 
     if (def.kind === 'slime') {
       const slimeGroup = new THREE.Group();
-      const outerGeo = this.trackGeo(new THREE.SphereGeometry(0.62, 18, 14));
-      outerGeo.scale(1.08, 0.85, 1.08);
+      const outerGeo = this.trackGeo(new THREE.SphereGeometry(0.62, 20, 16));
+      outerGeo.scale(1.08, 0.86, 1.08);
       const outerMat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0x35d0ba,
-          emissive: 0x0b5e58,
-          emissiveIntensity: 0.3,
-          roughness: 0.16,
-          metalness: 0.05,
+          color: 0x2cd4b8,
+          emissive: 0x0a6b5e,
+          emissiveIntensity: 0.42,
+          roughness: 0.14,
+          metalness: 0.08,
           transparent: true,
           opacity: 0.9,
         })
@@ -98,18 +99,17 @@ export class EnemySystem {
         new THREE.MeshStandardMaterial({
           color: 0xb2ffea,
           emissive: 0x4df5d8,
-          emissiveIntensity: 0.8,
-          roughness: 0.2,
+          emissiveIntensity: 1.2,
+          roughness: 0.18,
         })
       );
       const core = new THREE.Mesh(coreGeo, coreMat);
-      core.position.y = 0.45;
+      core.position.y = 0.46;
       slimeGroup.add(core);
 
-      // Cute expressive eyes
-      const eyeGeo = this.trackGeo(new THREE.SphereGeometry(0.11, 10, 8));
+      const eyeGeo = this.trackGeo(new THREE.SphereGeometry(0.115, 10, 8));
       const eyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0x162226 }));
-      const glintGeo = this.trackGeo(new THREE.SphereGeometry(0.04, 6, 6));
+      const glintGeo = this.trackGeo(new THREE.SphereGeometry(0.042, 6, 6));
       const glintMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
       for (const sx of [-0.22, 0.22]) {
         const eye = new THREE.Mesh(eyeGeo, eyeMat);
@@ -125,12 +125,14 @@ export class EnemySystem {
       height = 1.05;
     } else if (def.kind === 'spiky_beetle') {
       const beetle = new THREE.Group();
-      const shellGeo = this.trackGeo(new THREE.SphereGeometry(0.62, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58));
+      const shellGeo = this.trackGeo(
+        new THREE.SphereGeometry(0.62, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58)
+      );
       const shellMat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0x2c2438,
-          roughness: 0.35,
-          metalness: 0.55,
+          color: 0x261f33,
+          roughness: 0.28,
+          metalness: 0.65,
         })
       );
       const shell = new THREE.Mesh(shellGeo, shellMat);
@@ -139,26 +141,24 @@ export class EnemySystem {
       beetle.add(shell);
 
       const baseGeo = this.trackGeo(new THREE.CylinderGeometry(0.58, 0.62, 0.26, 16));
-      const baseMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x5c342e, roughness: 0.6 })
-      );
+      const baseMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x5c342e, roughness: 0.6 }));
       const base = new THREE.Mesh(baseGeo, baseMat);
       base.position.y = 0.2;
       beetle.add(base);
 
-      // Menacing crimson spikes signaling "DO NOT STOMP!"
-      const spikeGeo = this.trackGeo(new THREE.ConeGeometry(0.14, 0.52, 8));
+      // Bloom-bright crimson warning spikes ("NO PISAR!")
+      const spikeGeo = this.trackGeo(new THREE.ConeGeometry(0.14, 0.56, 8));
       const spikeMat = this.trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xff2e44,
-          emissive: 0xb71c1c,
-          emissiveIntensity: 0.6,
-          roughness: 0.25,
+          emissive: 0xe61c34,
+          emissiveIntensity: 1.05,
+          roughness: 0.22,
           metalness: 0.3,
         })
       );
       const spikeOffsets: Array<[number, number, number, number, number]> = [
-        [0, 0.96, 0, 0, 0],
+        [0, 0.98, 0, 0, 0],
         [0.36, 0.72, 0.24, 0.45, -0.55],
         [-0.36, 0.72, 0.24, 0.45, 0.55],
         [0.36, 0.72, -0.24, -0.45, -0.55],
@@ -171,8 +171,7 @@ export class EnemySystem {
         beetle.add(sp);
       }
 
-      // Glowing amber eyes
-      const eyeGeo = this.trackGeo(new THREE.SphereGeometry(0.09, 8, 8));
+      const eyeGeo = this.trackGeo(new THREE.SphereGeometry(0.095, 8, 8));
       const eyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffd54f }));
       for (const sx of [-0.22, 0.22]) {
         const eye = new THREE.Mesh(eyeGeo, eyeMat);
@@ -180,7 +179,6 @@ export class EnemySystem {
         beetle.add(eye);
       }
 
-      // Stubby legs
       const legGeo = this.trackGeo(new THREE.BoxGeometry(0.14, 0.22, 0.14));
       const legMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1b1622, roughness: 0.7 }));
       for (const [lx, lz] of [
@@ -200,29 +198,28 @@ export class EnemySystem {
       height = 1.15;
     } else if (def.kind === 'wisp') {
       const wisp = new THREE.Group();
-      const coreGeo = this.trackGeo(new THREE.OctahedronGeometry(0.45, 1));
+      const coreGeo = this.trackGeo(new THREE.OctahedronGeometry(0.46, 1));
       const coreMat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xa29bfe,
-          emissive: 0x6c5ce7,
-          emissiveIntensity: 1.05,
-          roughness: 0.2,
+          color: 0xb19cff,
+          emissive: 0x7c4dff,
+          emissiveIntensity: 1.35,
+          roughness: 0.18,
           transparent: true,
-          opacity: 0.92,
+          opacity: 0.94,
         })
       );
       const core = new THREE.Mesh(coreGeo, coreMat);
       core.position.y = 1.1;
       wisp.add(core);
 
-      // Orbiting twilight ring
-      const ringGeo = this.trackGeo(new THREE.TorusGeometry(0.68, 0.055, 8, 24));
+      const ringGeo = this.trackGeo(new THREE.TorusGeometry(0.7, 0.06, 8, 24));
       const ringMat = this.trackMat(
         new THREE.MeshStandardMaterial({
           color: 0x53f3ff,
-          emissive: 0x00bcd4,
-          emissiveIntensity: 0.95,
-          roughness: 0.25,
+          emissive: 0x26e5ff,
+          emissiveIntensity: 1.3,
+          roughness: 0.22,
         })
       );
       const ring = new THREE.Mesh(ringGeo, ringMat);
@@ -230,13 +227,12 @@ export class EnemySystem {
       ring.rotation.x = Math.PI * 0.35;
       wisp.add(ring);
 
-      // Spirit fox ears
-      const earGeo = this.trackGeo(new THREE.ConeGeometry(0.14, 0.36, 4));
+      const earGeo = this.trackGeo(new THREE.ConeGeometry(0.14, 0.38, 4));
       const earMat = this.trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xd96bff,
-          emissive: 0x9c27b0,
-          emissiveIntensity: 0.85,
+          color: 0xff6bff,
+          emissive: 0xd94dff,
+          emissiveIntensity: 1.15,
         })
       );
       for (const sx of [-0.24, 0.24]) {
@@ -246,12 +242,11 @@ export class EnemySystem {
         wisp.add(ear);
       }
 
-      // Glowing eyes
-      const eyeGeo = this.trackGeo(new THREE.SphereGeometry(0.075, 8, 8));
+      const eyeGeo = this.trackGeo(new THREE.SphereGeometry(0.08, 8, 8));
       const eyeMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
       for (const sx of [-0.15, 0.15]) {
         const eye = new THREE.Mesh(eyeGeo, eyeMat);
-        eye.position.set(sx, 1.14, 0.4);
+        eye.position.set(sx, 1.14, 0.42);
         wisp.add(eye);
       }
 
@@ -268,9 +263,9 @@ export class EnemySystem {
         new THREE.MeshStandardMaterial({
           color: 0x261a1c,
           emissive: 0xd84315,
-          emissiveIntensity: 0.55,
-          roughness: 0.35,
-          metalness: 0.65,
+          emissiveIntensity: 0.7,
+          roughness: 0.32,
+          metalness: 0.68,
         })
       );
       const hub = new THREE.Mesh(hubGeo, hubMat);
@@ -280,14 +275,14 @@ export class EnemySystem {
 
       const gearGroup = new THREE.Group();
       gearGroup.position.y = 0.68;
-      const bladeGeo = this.trackGeo(new THREE.BoxGeometry(1.55, 0.22, 0.28));
+      const bladeGeo = this.trackGeo(new THREE.BoxGeometry(1.62, 0.24, 0.28));
       const bladeMat = this.trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xff6d00,
           emissive: 0xff3d00,
-          emissiveIntensity: 0.9,
-          roughness: 0.25,
-          metalness: 0.3,
+          emissiveIntensity: 1.25,
+          roughness: 0.22,
+          metalness: 0.35,
         })
       );
       const blade1 = new THREE.Mesh(bladeGeo, bladeMat);
@@ -300,7 +295,7 @@ export class EnemySystem {
         new THREE.MeshStandardMaterial({
           color: 0xfff176,
           emissive: 0xffab00,
-          emissiveIntensity: 1.25,
+          emissiveIntensity: 1.6,
         })
       );
       const topCore = new THREE.Mesh(coreGeo, coreMat);
@@ -321,14 +316,15 @@ export class EnemySystem {
       group: root,
       body,
       extraSpinObj,
-      basePos: new THREE.Vector3(def.pos.x, def.pos.y, def.pos.z),
-      pos: new THREE.Vector3(def.pos.x, def.pos.y, def.pos.z),
-      prevPos: new THREE.Vector3(def.pos.x, def.pos.y, def.pos.z),
+      basePos: new THREE.Vector3(def.pos.x, def.pos.y, 0),
+      pos: new THREE.Vector3(def.pos.x, def.pos.y, 0),
+      prevPos: new THREE.Vector3(def.pos.x, def.pos.y, 0),
       phase: Math.random() * Math.PI * 2,
       alive: true,
       dyingTimer: 0,
       radius,
       height,
+      facingRight: true,
     });
   }
 
@@ -341,7 +337,7 @@ export class EnemySystem {
     this.callbacks.onRumble?.(0.32, 95);
     this.callbacks.onHitStop?.(0.032);
     this.callbacks.onShake?.(0.18);
-    this.callbacks.onGems?.(2, { x: e.pos.x, y: e.pos.y + 0.85, z: e.pos.z });
+    this.callbacks.onGems?.(2, { x: e.pos.x, y: e.pos.y + 0.85, z: 0 });
 
     const fxColor =
       e.def.kind === 'slime'
@@ -351,8 +347,8 @@ export class EnemySystem {
           : e.def.kind === 'wisp'
             ? 0xa29bfe
             : 0xff6d00;
-    this.vfx.emit({ type: 'hit_pop', pos: { x: e.pos.x, y: e.pos.y + 0.7, z: e.pos.z }, color: fxColor, scale: 1.15 });
-    this.vfx.emit({ type: 'sparkle', pos: { x: e.pos.x, y: e.pos.y + 0.7, z: e.pos.z }, color: 0xffe066, scale: 0.95 });
+    this.vfx.emit({ type: 'hit_pop', pos: { x: e.pos.x, y: e.pos.y + 0.7, z: 0 }, color: fxColor, scale: 1.15 });
+    this.vfx.emit({ type: 'sparkle', pos: { x: e.pos.x, y: e.pos.y + 0.7, z: 0 }, color: 0xffe066, scale: 0.95 });
   }
 
   public damageInRadius(pos: Vec3, radius: number): number {
@@ -360,10 +356,9 @@ export class EnemySystem {
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const dx = e.pos.x - pos.x;
-      const dy = e.pos.y + e.height * 0.4 - (pos.y + 0.6);
-      const dz = e.pos.z - pos.z;
+      const dy = e.pos.y + e.height * 0.45 - (pos.y + 0.65);
       const hitR = radius + e.radius;
-      if (Math.abs(dy) <= 1.9 && dx * dx + dz * dz <= hitR * hitR) {
+      if (dx * dx + dy * dy <= hitR * hitR) {
         this.killEnemy(e, false);
         killed++;
       }
@@ -382,8 +377,7 @@ export class EnemySystem {
     let hurtPlayer = false;
     let killedCount = 0;
 
-    const attackingBySpinOrRoll =
-      playerState.spinTimer > 0 || playerState.rollTimer > 0;
+    const attackingBySpinOrRoll = playerState.spinTimer > 0 || playerState.rollTimer > 0;
 
     for (const e of this.enemies) {
       if (!e.alive) {
@@ -392,35 +386,34 @@ export class EnemySystem {
           const t = Math.max(0, e.dyingTimer / 0.28);
           e.group.scale.set(1 + (1 - t) * 0.6, t * 0.8, 1 + (1 - t) * 0.6);
           e.group.rotation.y += dt * 16;
-          if (e.dyingTimer <= 0) {
-            e.group.visible = false;
-          }
+          if (e.dyingTimer <= 0) e.group.visible = false;
         }
         continue;
       }
 
       e.prevPos.copy(e.pos);
-      const speed = e.def.speed ?? (e.def.kind === 'magma_spinner' ? 2.2 : 1.5);
+      const speed = e.def.speed ?? (e.def.kind === 'magma_spinner' ? 2.2 : 1.55);
       e.phase += dt * speed;
 
       if (e.def.patrolOffset) {
         const s = Math.sin(e.phase);
+        // Patrol strictly in 2.5D XY plane (z = 0)
         e.pos.set(
           e.basePos.x + e.def.patrolOffset.x * s,
           e.basePos.y + e.def.patrolOffset.y * s,
-          e.basePos.z + e.def.patrolOffset.z * s
+          0
         );
       }
 
       // Stylized per-enemy animations
       if (e.def.kind === 'slime') {
         const bounce = Math.abs(Math.sin(this.elapsedTime * 4.2 + e.phase));
-        e.group.position.set(e.pos.x, e.pos.y + bounce * 0.36, e.pos.z);
+        e.group.position.set(e.pos.x, e.pos.y + bounce * 0.36, 0);
         const sq = 1 + (bounce < 0.25 ? (0.25 - bounce) * 1.1 : -bounce * 0.14);
         e.body.scale.set(sq, 2 - sq, sq);
       } else if (e.def.kind === 'wisp') {
-        const bob = Math.sin(this.elapsedTime * 3.1 + e.phase) * 0.28;
-        e.group.position.set(e.pos.x, e.pos.y + bob, e.pos.z);
+        const bob = Math.sin(this.elapsedTime * 3.1 + e.phase) * 0.3;
+        e.group.position.set(e.pos.x, e.pos.y + bob, 0);
         if (e.extraSpinObj) {
           e.extraSpinObj.rotation.z += dt * 2.4;
           e.extraSpinObj.rotation.y += dt * 1.2;
@@ -434,31 +427,29 @@ export class EnemySystem {
         e.group.position.copy(e.pos);
       }
 
-      // Face movement direction
+      // Face left/right slightly angled toward camera (+Z) so eyes read crisply in 2.5D!
       const vx = e.pos.x - e.prevPos.x;
-      const vz = e.pos.z - e.prevPos.z;
-      if (vx * vx + vz * vz > 0.00001) {
-        e.group.rotation.y = Math.atan2(vx, vz);
+      if (Math.abs(vx) > 0.0005) {
+        e.facingRight = vx > 0;
       }
+      const targetYaw = e.facingRight ? Math.PI * 0.28 : -Math.PI * 0.28;
+      e.group.rotation.y += (targetYaw - e.group.rotation.y) * Math.min(1, dt * 10);
 
-      // Skip combat interactions when inside a blast barrel
       if (playerState.inBarrelId) continue;
 
-      const dx = playerState.pos.x - e.pos.x;
-      const dz = playerState.pos.z - e.pos.z;
-      const horizDistSq = dx * dx + dz * dz;
-      const hitR = e.radius + 0.48;
-      if (horizDistSq > hitR * hitR) continue;
+      // Strict 2.5D XY collision check
+      const dx = Math.abs(playerState.pos.x - e.pos.x);
+      const hitR = e.radius + 0.44;
+      if (dx > hitR) continue;
 
       const playerBottom = playerState.pos.y;
       const enemyBottom = e.group.position.y;
       const enemyTop = enemyBottom + e.height;
 
-      if (playerBottom > enemyTop + 0.35 || playerBottom + 1.65 < enemyBottom) {
+      if (playerBottom > enemyTop + 0.32 || playerBottom + 1.65 < enemyBottom) {
         continue;
       }
 
-      // Spin / roll / ground-pound defeats ALL enemies
       if (attackingBySpinOrRoll) {
         this.killEnemy(e, false);
         killedCount++;
@@ -467,20 +458,20 @@ export class EnemySystem {
 
       const isStomp =
         (playerState.vel.y < -1.0 || playerState.groundPounding) &&
-        playerBottom >= enemyBottom + e.height * 0.4;
+        playerBottom >= enemyBottom + e.height * 0.38;
 
       if (isStomp) {
         if (e.def.kind === 'spiky_beetle' || e.def.kind === 'magma_spinner') {
           if (playerState.groundPounding) {
             this.killEnemy(e, false);
-            bouncePlayerVelY = 14.5;
+            bouncePlayerVelY = 15.2;
             killedCount++;
           } else {
             hurtPlayer = true;
           }
         } else {
           this.killEnemy(e, true);
-          bouncePlayerVelY = 15.2;
+          bouncePlayerVelY = 15.8;
           killedCount++;
         }
       } else {
