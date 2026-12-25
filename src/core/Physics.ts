@@ -1,0 +1,641 @@
+import {
+  COYOTE_TIME,
+  DOUBLE_JUMP_VELOCITY,
+  GRAVITY,
+  GROUND_POUND_PAUSE,
+  GROUND_POUND_VELOCITY,
+  JUMP_BUFFER,
+  JUMP_VELOCITY,
+  PLAYER_HEIGHT,
+  PLAYER_RADIUS,
+  ROLL_DURATION,
+  ROLL_SPEED,
+  RUN_SPEED,
+  SPIN_COOLDOWN,
+  SPIN_DURATION,
+  TAIL_GLIDE_MAX_FALL,
+  type InputState,
+  type PhaseColor,
+  type PlatformDef,
+  type PlayerState,
+  type Vec3,
+} from '../types';
+
+export interface SolidBox {
+  id: string;
+  center: Vec3;
+  size: Vec3;
+  kind: 'platform' | 'crate';
+  platformKind?: PlatformDef['kind'];
+  carryDelta?: Vec3;
+  conveyorVel?: Vec3;
+  active?: boolean;
+  onLand?: () => void;
+  onBounce?: () => number; // returns upward velocity override if bouncy
+  onHeadBonk?: () => void;
+}
+
+export interface PhysicsStepEvents {
+  jumped: boolean;
+  doubleJumped: boolean;
+  wallJumped: boolean;
+  landed: boolean;
+  landSpeed: number;
+  bounced: boolean;
+  spinStarted: boolean;
+  rollStarted: boolean;
+  groundPoundStarted: boolean;
+  groundPoundLanded: boolean;
+  beganGliding: boolean;
+  landedOnBoxIds: string[];
+  bonkedBoxIds: string[];
+  activePlatformId: string | null;
+}
+
+export class PlatformRuntime {
+  public readonly def: PlatformDef;
+  public center: Vec3;
+  public prevCenter: Vec3;
+  public active = true;
+  public crumbleState: 'idle' | 'shaking' | 'fallen' = 'idle';
+  public crumbleTimer = 0;
+  private phase = 0;
+
+  constructor(def: PlatformDef) {
+    this.def = def;
+    this.center = { x: def.pos.x, y: def.pos.y, z: def.pos.z };
+    this.prevCenter = { x: def.pos.x, y: def.pos.y, z: def.pos.z };
+  }
+
+  public reset(): void {
+    this.center = { x: this.def.pos.x, y: this.def.pos.y, z: this.def.pos.z };
+    this.prevCenter = { x: this.def.pos.x, y: this.def.pos.y, z: this.def.pos.z };
+    this.active = true;
+    this.crumbleState = 'idle';
+    this.crumbleTimer = 0;
+    this.phase = 0;
+  }
+
+  public update(dt: number, activePhase: PhaseColor): void {
+    this.prevCenter.x = this.center.x;
+    this.prevCenter.y = this.center.y;
+    this.prevCenter.z = this.center.z;
+
+    if (this.def.kind === 'moving' && this.def.moveOffset) {
+      const speed = this.def.moveSpeed ?? 1.2;
+      this.phase += dt * speed;
+      const t = (Math.sin(this.phase) + 1) * 0.5;
+      this.center.x = this.def.pos.x + this.def.moveOffset.x * t;
+      this.center.y = this.def.pos.y + this.def.moveOffset.y * t;
+      this.center.z = this.def.pos.z + this.def.moveOffset.z * t;
+    }
+
+    if (this.def.kind === 'crumbling') {
+      if (this.crumbleState === 'shaking') {
+        this.crumbleTimer -= dt;
+        if (this.crumbleTimer <= 0) {
+          this.crumbleState = 'fallen';
+          this.crumbleTimer = 2.8;
+          this.active = false;
+        }
+      } else if (this.crumbleState === 'fallen') {
+        this.crumbleTimer -= dt;
+        if (this.crumbleTimer <= 0) {
+          this.crumbleState = 'idle';
+          this.active = true;
+        }
+      } else {
+        this.active = true;
+      }
+    } else if (this.def.kind === 'phase_magenta') {
+      this.active = activePhase === 'magenta';
+    } else if (this.def.kind === 'phase_cyan') {
+      this.active = activePhase === 'cyan';
+    } else {
+      this.active = true;
+    }
+  }
+
+  public triggerCrumble(): void {
+    if (this.def.kind === 'crumbling' && this.crumbleState === 'idle') {
+      this.crumbleState = 'shaking';
+      this.crumbleTimer = 0.55;
+    }
+  }
+
+  public getCarryDelta(): Vec3 {
+    return {
+      x: this.center.x - this.prevCenter.x,
+      y: this.center.y - this.prevCenter.y,
+      z: this.center.z - this.prevCenter.z,
+    };
+  }
+}
+
+export class PlayerPhysics {
+  private coyoteTimer = 0;
+  private jumpBufferTimer = 0;
+  private spinCooldownTimer = 0;
+  private groundPoundPauseTimer = 0;
+  private landAnimTimer = 0;
+  private rollDirX = 0;
+  private rollDirZ = -1;
+  private rollMomentumTimer = 0;
+  private lastGroundedPlatformId: string | null = null;
+  private wasGliding = false;
+
+  public reset(): void {
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.spinCooldownTimer = 0;
+    this.groundPoundPauseTimer = 0;
+    this.landAnimTimer = 0;
+    this.rollMomentumTimer = 0;
+    this.lastGroundedPlatformId = null;
+    this.wasGliding = false;
+  }
+
+  public step(
+    dt: number,
+    player: PlayerState,
+    input: InputState,
+    worldMove: { x: number; z: number },
+    colliders: SolidBox[],
+    allowActions = true
+  ): PhysicsStepEvents {
+    const events: PhysicsStepEvents = {
+      jumped: false,
+      doubleJumped: false,
+      wallJumped: false,
+      landed: false,
+      landSpeed: 0,
+      bounced: false,
+      spinStarted: false,
+      rollStarted: false,
+      groundPoundStarted: false,
+      groundPoundLanded: false,
+      beganGliding: false,
+      landedOnBoxIds: [],
+      bonkedBoxIds: [],
+      activePlatformId: null,
+    };
+
+    const wasGrounded = player.grounded;
+
+    // Timers
+    if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+    if (this.spinCooldownTimer > 0) this.spinCooldownTimer = Math.max(0, this.spinCooldownTimer - dt);
+    if (this.landAnimTimer > 0) this.landAnimTimer = Math.max(0, this.landAnimTimer - dt);
+    if (this.rollMomentumTimer > 0) this.rollMomentumTimer = Math.max(0, this.rollMomentumTimer - dt);
+
+    if (player.spinTimer > 0) {
+      player.spinTimer = Math.max(0, player.spinTimer - dt);
+      if (player.spinTimer === 0) {
+        this.spinCooldownTimer = SPIN_COOLDOWN;
+      }
+    }
+
+    if (player.rollTimer > 0) {
+      player.rollTimer = Math.max(0, player.rollTimer - dt);
+    }
+
+    if (wasGrounded) {
+      this.coyoteTimer = COYOTE_TIME;
+    } else {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    }
+
+    if (allowActions && input.jumpPressed) {
+      this.jumpBufferTimer = JUMP_BUFFER;
+    } else {
+      this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+    }
+
+    // Carry delta from moving platform & conveyor velocity
+    let carryX = 0;
+    let carryY = 0;
+    let carryZ = 0;
+    let convX = 0;
+    let convZ = 0;
+    if (wasGrounded && this.lastGroundedPlatformId) {
+      for (let i = 0; i < colliders.length; i++) {
+        const b = colliders[i];
+        if (b.active === false) continue;
+        if (b.id === this.lastGroundedPlatformId) {
+          if (b.carryDelta) {
+            carryX = b.carryDelta.x;
+            carryY = b.carryDelta.y;
+            carryZ = b.carryDelta.z;
+          }
+          if (b.conveyorVel) {
+            convX = b.conveyorVel.x;
+            convZ = b.conveyorVel.z;
+          }
+          break;
+        }
+      }
+    }
+
+    player.pos.x += carryX;
+    player.pos.y += carryY;
+    player.pos.z += carryZ;
+
+    // Spin Attack
+    if (
+      allowActions &&
+      input.spinPressed &&
+      player.spinTimer <= 0 &&
+      this.spinCooldownTimer <= 0 &&
+      !player.groundPounding
+    ) {
+      player.spinTimer = SPIN_DURATION;
+      events.spinStarted = true;
+    }
+
+    // Roll-Dash
+    const inputMag = Math.min(1, Math.hypot(worldMove.x, worldMove.z));
+    if (
+      allowActions &&
+      input.rollPressed &&
+      player.rollTimer <= 0 &&
+      !player.groundPounding &&
+      (wasGrounded || this.coyoteTimer > 0)
+    ) {
+      player.rollTimer = ROLL_DURATION;
+      this.rollMomentumTimer = ROLL_DURATION + 0.16;
+      if (inputMag > 0.15) {
+        this.rollDirX = worldMove.x / inputMag;
+        this.rollDirZ = worldMove.z / inputMag;
+        player.facingYaw = Math.atan2(this.rollDirX, this.rollDirZ);
+      } else {
+        this.rollDirX = Math.sin(player.facingYaw);
+        this.rollDirZ = Math.cos(player.facingYaw);
+      }
+      events.rollStarted = true;
+    }
+
+    // Ground Pound trigger in mid-air
+    if (
+      allowActions &&
+      input.groundPoundPressed &&
+      !wasGrounded &&
+      !player.groundPounding
+    ) {
+      player.groundPounding = true;
+      player.tailGliding = false;
+      player.rollTimer = 0;
+      this.groundPoundPauseTimer = GROUND_POUND_PAUSE;
+      player.vel.x *= 0.2;
+      player.vel.z *= 0.2;
+      player.vel.y = 0;
+      events.groundPoundStarted = true;
+    }
+
+    // Horizontal movement
+    if (player.groundPounding) {
+      if (this.groundPoundPauseTimer > 0) {
+        this.groundPoundPauseTimer = Math.max(0, this.groundPoundPauseTimer - dt);
+        player.vel.y = 0;
+      } else {
+        player.vel.y = GROUND_POUND_VELOCITY;
+      }
+    } else if (player.rollTimer > 0) {
+      player.vel.x = this.rollDirX * ROLL_SPEED + convX;
+      player.vel.z = this.rollDirZ * ROLL_SPEED + convZ;
+    } else {
+      const bonusSpeed = this.rollMomentumTimer > 0 && !wasGrounded ? 2.6 : 0;
+      const targetSpeed = (RUN_SPEED + bonusSpeed) * inputMag;
+      const targetVx = inputMag > 0.02 ? (worldMove.x / inputMag) * targetSpeed : 0;
+      const targetVz = inputMag > 0.02 ? (worldMove.z / inputMag) * targetSpeed : 0;
+
+      const accel = wasGrounded ? 18.0 : player.tailGliding ? 10.0 : 12.0;
+      const decel = wasGrounded ? 20.0 : 5.5;
+      const rate = inputMag > 0.02 ? accel : decel;
+      const t = 1 - Math.exp(-rate * dt);
+      player.vel.x += (targetVx + convX - player.vel.x) * t;
+      player.vel.z += (targetVz + convZ - player.vel.z) * t;
+
+      if (inputMag > 0.08 && !player.wallSliding) {
+        const desiredYaw = Math.atan2(worldMove.x, worldMove.z);
+        let diff = desiredYaw - player.facingYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        player.facingYaw += diff * (1 - Math.exp(-16 * dt));
+      }
+    }
+
+    // Jumping (normal + coyote + buffer + wall-jump + double jump)
+    if (this.jumpBufferTimer > 0 && !player.groundPounding) {
+      if (this.coyoteTimer > 0) {
+        player.vel.y = JUMP_VELOCITY;
+        player.grounded = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        player.tailGliding = false;
+        if (player.rollTimer > 0) {
+          // Roll-jump preserves burst momentum!
+          player.vel.x = this.rollDirX * (ROLL_SPEED * 0.92);
+          player.vel.z = this.rollDirZ * (ROLL_SPEED * 0.92);
+          this.rollMomentumTimer = 0.55;
+        }
+        events.jumped = true;
+      } else if (player.wallSliding) {
+        player.vel.y = JUMP_VELOCITY * 0.98;
+        player.vel.x = player.wallNormalX * (RUN_SPEED * 1.1);
+        player.vel.z = player.wallNormalZ * (RUN_SPEED * 1.1);
+        player.facingYaw = Math.atan2(player.wallNormalX, player.wallNormalZ);
+        player.wallSliding = false;
+        player.doubleJumpUsed = false;
+        this.jumpBufferTimer = 0;
+        events.wallJumped = true;
+      } else if (!player.doubleJumpUsed) {
+        player.vel.y = DOUBLE_JUMP_VELOCITY;
+        player.doubleJumpUsed = true;
+        player.tailGliding = false;
+        this.jumpBufferTimer = 0;
+        events.doubleJumped = true;
+      }
+    }
+
+    // Gravity, variable jump height, tail glide, wall slide
+    if (!player.groundPounding) {
+      let grav = GRAVITY;
+      if (player.vel.y > 0 && !input.jumpHeld) {
+        grav *= 1.85; // snappy short-hop release
+      }
+      player.vel.y += grav * dt;
+
+      // Kitsune Tail Glide: hold Jump while falling after starting jump/double jump
+      if (!wasGrounded && player.vel.y < 0 && input.jumpHeld && allowActions && !player.wallSliding) {
+        player.tailGliding = true;
+        if (player.vel.y < TAIL_GLIDE_MAX_FALL) {
+          player.vel.y = TAIL_GLIDE_MAX_FALL;
+        }
+      } else {
+        player.tailGliding = false;
+      }
+
+      if (player.wallSliding && player.vel.y < -3.6) {
+        player.vel.y = -3.6;
+      }
+      if (player.vel.y < -36) {
+        player.vel.y = -36;
+      }
+    }
+
+    if (player.tailGliding && !this.wasGliding) {
+      events.beganGliding = true;
+    }
+    this.wasGliding = player.tailGliding;
+
+    // Resolve XZ movement against colliders
+    let hitWall = false;
+    let wallNx = 0;
+    let wallNz = 0;
+    let wallIsJumpable = false;
+
+    const r = PLAYER_RADIUS;
+    const h = PLAYER_HEIGHT;
+
+    player.pos.x += player.vel.x * dt;
+    for (let i = 0; i < colliders.length; i++) {
+      const b = colliders[i];
+      if (b.active === false) continue;
+      const minX = b.center.x - b.size.x * 0.5;
+      const maxX = b.center.x + b.size.x * 0.5;
+      const minY = b.center.y - b.size.y * 0.5;
+      const maxY = b.center.y + b.size.y * 0.5;
+      const minZ = b.center.z - b.size.z * 0.5;
+      const maxZ = b.center.z + b.size.z * 0.5;
+
+      // Vertical & Z overlap
+      if (player.pos.y + h <= minY + 0.08 || player.pos.y >= maxY - 0.12) continue;
+      if (player.pos.z + r <= minZ || player.pos.z - r >= maxZ) continue;
+
+      if (player.pos.x + r > minX && player.pos.x - r < maxX) {
+        if (player.vel.x > 0) {
+          player.pos.x = minX - r;
+          wallNx = -1;
+          wallNz = 0;
+        } else if (player.vel.x < 0) {
+          player.pos.x = maxX + r;
+          wallNx = 1;
+          wallNz = 0;
+        } else {
+          const distLeft = Math.abs(player.pos.x + r - minX);
+          const distRight = Math.abs(maxX - (player.pos.x - r));
+          if (distLeft < distRight) {
+            player.pos.x = minX - r;
+            wallNx = -1;
+          } else {
+            player.pos.x = maxX + r;
+            wallNx = 1;
+          }
+          wallNz = 0;
+        }
+        player.vel.x = 0;
+        hitWall = true;
+        if (b.platformKind === 'wall_jump') wallIsJumpable = true;
+      }
+    }
+
+    player.pos.z += player.vel.z * dt;
+    for (let i = 0; i < colliders.length; i++) {
+      const b = colliders[i];
+      if (b.active === false) continue;
+      const minX = b.center.x - b.size.x * 0.5;
+      const maxX = b.center.x + b.size.x * 0.5;
+      const minY = b.center.y - b.size.y * 0.5;
+      const maxY = b.center.y + b.size.y * 0.5;
+      const minZ = b.center.z - b.size.z * 0.5;
+      const maxZ = b.center.z + b.size.z * 0.5;
+
+      if (player.pos.y + h <= minY + 0.08 || player.pos.y >= maxY - 0.12) continue;
+      if (player.pos.x + r <= minX || player.pos.x - r >= maxX) continue;
+
+      if (player.pos.z + r > minZ && player.pos.z - r < maxZ) {
+        if (player.vel.z > 0) {
+          player.pos.z = minZ - r;
+          wallNx = 0;
+          wallNz = -1;
+        } else if (player.vel.z < 0) {
+          player.pos.z = maxZ + r;
+          wallNx = 0;
+          wallNz = 1;
+        } else {
+          const distBack = Math.abs(player.pos.z + r - minZ);
+          const distFront = Math.abs(maxZ - (player.pos.z - r));
+          if (distBack < distFront) {
+            player.pos.z = minZ - r;
+            wallNz = -1;
+          } else {
+            player.pos.z = maxZ + r;
+            wallNz = 1;
+          }
+          wallNx = 0;
+        }
+        player.vel.z = 0;
+        hitWall = true;
+        if (b.platformKind === 'wall_jump') wallIsJumpable = true;
+      }
+    }
+
+    // Resolve Y movement
+    const prevY = player.pos.y;
+    const prevVelY = player.vel.y;
+    player.pos.y += player.vel.y * dt;
+
+    let landedThisStep = false;
+    let landedPlatformId: string | null = null;
+    let bouncedThisStep = false;
+
+    for (let i = 0; i < colliders.length; i++) {
+      const b = colliders[i];
+      if (b.active === false) continue;
+      const minX = b.center.x - b.size.x * 0.5;
+      const maxX = b.center.x + b.size.x * 0.5;
+      const minY = b.center.y - b.size.y * 0.5;
+      const maxY = b.center.y + b.size.y * 0.5;
+      const minZ = b.center.z - b.size.z * 0.5;
+      const maxZ = b.center.z + b.size.z * 0.5;
+
+      // Shrink slightly for horizontal check so edges feel fair
+      if (player.pos.x + r * 0.85 <= minX || player.pos.x - r * 0.85 >= maxX) continue;
+      if (player.pos.z + r * 0.85 <= minZ || player.pos.z - r * 0.85 >= maxZ) continue;
+
+      // Landing on top surface
+      if (player.vel.y <= 0 && prevY >= maxY - 0.35 && player.pos.y <= maxY) {
+        player.pos.y = maxY;
+        events.landedOnBoxIds.push(b.id);
+        b.onLand?.();
+
+        if (b.platformKind === 'bouncy') {
+          player.vel.y = 21.5;
+          player.grounded = false;
+          player.doubleJumpUsed = false;
+          player.groundPounding = false;
+          player.tailGliding = false;
+          bouncedThisStep = true;
+          events.bounced = true;
+        } else if (b.onBounce) {
+          const bounceVel = b.onBounce();
+          if (bounceVel > 0) {
+            player.vel.y = input.jumpHeld ? bounceVel * 1.18 : bounceVel;
+            player.grounded = false;
+            player.doubleJumpUsed = false;
+            player.groundPounding = false;
+            player.tailGliding = false;
+            bouncedThisStep = true;
+            events.bounced = true;
+          } else {
+            player.vel.y = 0;
+            landedThisStep = true;
+            landedPlatformId = b.id;
+          }
+        } else {
+          player.vel.y = 0;
+          landedThisStep = true;
+          landedPlatformId = b.id;
+        }
+      } else if (player.vel.y > 0 && prevY + h <= minY + 0.35 && player.pos.y + h >= minY) {
+        // Head bonk underneath
+        player.pos.y = minY - h;
+        player.vel.y = 0;
+        events.bonkedBoxIds.push(b.id);
+        b.onHeadBonk?.();
+      }
+    }
+
+    if (landedThisStep) {
+      player.grounded = true;
+      player.doubleJumpUsed = false;
+      player.tailGliding = false;
+      player.wallSliding = false;
+      this.lastGroundedPlatformId = landedPlatformId;
+      events.activePlatformId = landedPlatformId;
+      if (!wasGrounded) {
+        events.landed = true;
+        events.landSpeed = Math.abs(prevVelY);
+        this.landAnimTimer = 0.14;
+        if (player.groundPounding) {
+          player.groundPounding = false;
+          events.groundPoundLanded = true;
+        }
+      }
+    } else if (!bouncedThisStep) {
+      player.grounded = false;
+      this.lastGroundedPlatformId = null;
+    }
+
+    // Wall slide state
+    if (!player.grounded && hitWall && wallIsJumpable && player.vel.y < 0.5) {
+      player.wallSliding = true;
+      player.wallNormalX = wallNx;
+      player.wallNormalZ = wallNz;
+      player.tailGliding = false;
+    } else {
+      player.wallSliding = false;
+    }
+
+    // Vertical downward raycast for Crash 4 drop-shadow ring
+    let bestY = -Infinity;
+    for (let i = 0; i < colliders.length; i++) {
+      const b = colliders[i];
+      if (b.active === false) continue;
+      const minX = b.center.x - b.size.x * 0.5;
+      const maxX = b.center.x + b.size.x * 0.5;
+      const maxY = b.center.y + b.size.y * 0.5;
+      const minZ = b.center.z - b.size.z * 0.5;
+      const maxZ = b.center.z + b.size.z * 0.5;
+      if (
+        player.pos.x >= minX - 0.15 &&
+        player.pos.x <= maxX + 0.15 &&
+        player.pos.z >= minZ - 0.15 &&
+        player.pos.z <= maxZ + 0.15 &&
+        maxY <= player.pos.y + 0.25 &&
+        maxY > bestY
+      ) {
+        bestY = maxY;
+      }
+    }
+    if (bestY > -Infinity) {
+      player.groundShadowY = bestY + 0.04;
+      player.shadowValid = true;
+    } else {
+      player.groundShadowY = player.pos.y - 20;
+      player.shadowValid = false;
+    }
+
+    // Compute horizontal speed ratio & animation state
+    const horizSpeed = Math.hypot(player.vel.x, player.vel.z);
+    player.speedRatio = Math.min(1.5, horizSpeed / RUN_SPEED);
+
+    if (player.spinTimer > 0) {
+      player.anim = 'spin_attack';
+    } else if (player.groundPounding) {
+      player.anim = 'ground_pound';
+    } else if (player.rollTimer > 0) {
+      player.anim = 'roll_dash';
+    } else if (player.wallSliding) {
+      player.anim = 'wall_slide';
+    } else if (player.tailGliding) {
+      player.anim = 'tail_glide';
+    } else if (!player.grounded) {
+      if (player.vel.y > 0.2) {
+        player.anim = player.doubleJumpUsed ? 'double_jump' : 'jump';
+      } else {
+        player.anim = 'fall';
+      }
+    } else if (this.landAnimTimer > 0 && horizSpeed < 1.5) {
+      player.anim = 'land';
+    } else if (horizSpeed > 6.2) {
+      player.anim = 'run';
+    } else if (horizSpeed > 0.45) {
+      player.anim = 'walk';
+    } else {
+      player.anim = 'idle';
+    }
+
+    return events;
+  }
+}
