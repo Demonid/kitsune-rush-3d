@@ -1,4 +1,6 @@
 import {
+  AIR_DASH_DURATION,
+  AIR_DASH_SPEED,
   COYOTE_TIME,
   DOUBLE_JUMP_VELOCITY,
   GRAVITY,
@@ -47,6 +49,9 @@ export interface PhysicsStepEvents {
   bounced: boolean;
   spinStarted: boolean;
   rollStarted: boolean;
+  airDashStarted: boolean;
+  skidStarted: boolean;
+  wallSlidingTick: boolean;
   groundPoundStarted: boolean;
   groundPoundLanded: boolean;
   beganGliding: boolean;
@@ -145,6 +150,9 @@ export class PlayerPhysics {
   private groundPoundPauseTimer = 0;
   private landAnimTimer = 0;
   private rollDirX = 1;
+  private airDashDirX = 1;
+  private skidTimer = 0;
+  private wallSlideTickTimer = 0;
   private rollMomentumTimer = 0;
   private lastGroundedPlatformId: string | null = null;
   private wasGliding = false;
@@ -159,6 +167,9 @@ export class PlayerPhysics {
     this.groundPoundPauseTimer = 0;
     this.landAnimTimer = 0;
     this.rollDirX = 1;
+    this.airDashDirX = 1;
+    this.skidTimer = 0;
+    this.wallSlideTickTimer = 0;
     this.rollMomentumTimer = 0;
     this.lastGroundedPlatformId = null;
     this.wasGliding = false;
@@ -181,6 +192,9 @@ export class PlayerPhysics {
       bounced: false,
       spinStarted: false,
       rollStarted: false,
+      airDashStarted: false,
+      skidStarted: false,
+      wallSlidingTick: false,
       groundPoundStarted: false,
       groundPoundLanded: false,
       beganGliding: false,
@@ -213,6 +227,18 @@ export class PlayerPhysics {
 
     if (player.rollTimer > 0) {
       player.rollTimer = Math.max(0, player.rollTimer - dt);
+    }
+
+    if (player.airDashTimer > 0) {
+      player.airDashTimer = Math.max(0, player.airDashTimer - dt);
+    }
+
+    if (player.feverTimer > 0) {
+      player.feverTimer = Math.max(0, player.feverTimer - dt);
+    }
+
+    if (this.skidTimer > 0) {
+      this.skidTimer = Math.max(0, this.skidTimer - dt);
     }
 
     if (wasGrounded) {
@@ -273,6 +299,7 @@ export class PlayerPhysics {
     ) {
       player.rollTimer = ROLL_DURATION;
       this.rollMomentumTimer = ROLL_DURATION + 0.18;
+      this.skidTimer = 0;
       if (Math.abs(moveX) > 0.12) {
         this.rollDirX = moveX >= 0 ? 1 : -1;
       } else {
@@ -280,6 +307,37 @@ export class PlayerPhysics {
       }
       player.facingYaw = this.rollDirX > 0 ? Math.PI / 2 : -Math.PI / 2;
       events.rollStarted = true;
+    } else if (
+      allowActions &&
+      input.rollPressed &&
+      !player.grounded &&
+      this.coyoteTimer <= 0 &&
+      player.airDashReady &&
+      player.airDashTimer <= 0 &&
+      !player.groundPounding &&
+      input.moveY >= -0.45
+    ) {
+      // Foxfire Air-Dash (blazing horizontal aerial burst!)
+      const dir =
+        Math.abs(moveX) > 0.1
+          ? moveX >= 0
+            ? 1
+            : -1
+          : player.facingYaw >= 0
+          ? 1
+          : -1;
+      this.airDashDirX = dir;
+      player.vel.x = dir * AIR_DASH_SPEED;
+      player.vel.y = 1.2;
+      player.airDashTimer = AIR_DASH_DURATION;
+      player.airDashReady = false;
+      player.rollTimer = 0;
+      player.tailGliding = false;
+      player.wallSliding = false;
+      this.skidTimer = 0;
+      player.facingYaw = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      player.anim = 'air_dash';
+      events.airDashStarted = true;
     }
 
     // Ground Pound trigger in mid-air
@@ -293,6 +351,8 @@ export class PlayerPhysics {
       player.tailGliding = false;
       player.wallSliding = false;
       player.rollTimer = 0;
+      player.airDashTimer = 0;
+      this.skidTimer = 0;
       this.groundPoundPauseTimer = GROUND_POUND_PAUSE;
       player.vel.x *= 0.15;
       player.vel.y = 0;
@@ -307,6 +367,10 @@ export class PlayerPhysics {
       } else {
         player.vel.y = GROUND_POUND_VELOCITY;
       }
+    } else if (player.airDashTimer > 0) {
+      player.vel.x = this.airDashDirX * AIR_DASH_SPEED;
+      player.vel.y = Math.max(0, player.vel.y);
+      player.facingYaw = this.airDashDirX > 0 ? Math.PI / 2 : -Math.PI / 2;
     } else if (this.wallJumpLockTimer > 0) {
       // Brief horizontal momentum hold after wall jump so shafts climb effortlessly
       const airInfluence = moveX * 12 * dt;
@@ -322,12 +386,28 @@ export class PlayerPhysics {
       }
     } else {
       const keepRollBurst = this.rollMomentumTimer > 0 && !wasGrounded;
-      const maxSpeed = keepRollBurst ? 16.0 : RUN_SPEED;
+      const feverBoost = player.feverTimer > 0 ? 1.10 : 1.0;
+      const maxSpeed = (keepRollBurst ? 16.0 : RUN_SPEED) * feverBoost;
       const targetVx = Math.abs(moveX) > 0.04 ? moveX * maxSpeed : 0;
+
+      // Crisp skid detection when reversing sharply on ground
+      const isReversingHard =
+        wasGrounded &&
+        Math.abs(player.vel.x) > 6.5 &&
+        Math.abs(moveX) > 0.25 &&
+        Math.sign(moveX) !== Math.sign(player.vel.x);
+      if (isReversingHard) {
+        if (this.skidTimer <= 0) {
+          events.skidStarted = true;
+        }
+        this.skidTimer = 0.16;
+      } else if (!wasGrounded || Math.abs(player.vel.x) <= 1.8) {
+        this.skidTimer = 0;
+      }
 
       let rate: number;
       if (wasGrounded) {
-        rate = Math.abs(moveX) > 0.04 ? 22.0 : 26.0;
+        rate = isReversingHard ? 30.0 : Math.abs(moveX) > 0.04 ? 22.0 : 26.0;
       } else if (player.tailGliding) {
         rate = Math.abs(moveX) > 0.04 ? 12.0 : 6.0;
       } else if (keepRollBurst && Math.sign(moveX) === this.rollDirX) {
@@ -375,6 +455,8 @@ export class PlayerPhysics {
         player.facingYaw = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
         player.wallSliding = false;
         player.doubleJumpUsed = false;
+        player.airDashReady = true;
+        player.airDashTimer = 0;
         player.tailGliding = false;
         this.wallCoyoteTimer = 0;
         this.wallJumpLockTimer = 0.13;
@@ -383,14 +465,15 @@ export class PlayerPhysics {
       } else if (!player.doubleJumpUsed) {
         player.vel.y = DOUBLE_JUMP_VELOCITY;
         player.doubleJumpUsed = true;
+        player.airDashTimer = 0;
         player.tailGliding = false;
         this.jumpBufferTimer = 0;
         events.doubleJumped = true;
       }
     }
 
-    // Gravity, variable jump height, tail glide, wall slide
-    if (!player.groundPounding) {
+    // Gravity, variable jump height, tail glide, wall slide (suspended during Foxfire Air-Dash!)
+    if (!player.groundPounding && player.airDashTimer <= 0) {
       let grav = GRAVITY;
       if (player.vel.y > 0 && !input.jumpHeld) {
         grav *= 1.85; // crisp short-hop release
@@ -465,6 +548,9 @@ export class PlayerPhysics {
           }
         }
         player.vel.x = 0;
+        if (player.airDashTimer > 0) {
+          player.airDashTimer = 0;
+        }
         hitWall = true;
         if (
           b.platformKind === 'wall_jump' ||
@@ -540,6 +626,8 @@ export class PlayerPhysics {
           player.vel.y = input.jumpHeld ? 23.0 : 21.0;
           player.grounded = false;
           player.doubleJumpUsed = false;
+          player.airDashReady = true;
+          player.airDashTimer = 0;
           player.groundPounding = false;
           player.tailGliding = false;
           bouncedThisStep = true;
@@ -550,6 +638,8 @@ export class PlayerPhysics {
             player.vel.y = input.jumpHeld ? bounceVel * 1.18 : bounceVel;
             player.grounded = false;
             player.doubleJumpUsed = false;
+            player.airDashReady = true;
+            player.airDashTimer = 0;
             player.groundPounding = false;
             player.tailGliding = false;
             bouncedThisStep = true;
@@ -581,6 +671,7 @@ export class PlayerPhysics {
     if (landedThisStep) {
       player.grounded = true;
       player.doubleJumpUsed = false;
+      player.airDashReady = true;
       player.tailGliding = false;
       player.wallSliding = false;
       this.wallCoyoteTimer = 0;
@@ -602,7 +693,7 @@ export class PlayerPhysics {
     }
 
     // Wall slide state
-    if (!player.grounded && hitWall && wallIsJumpable && player.vel.y < 1.2) {
+    if (!player.grounded && hitWall && wallIsJumpable && player.vel.y < 1.2 && player.airDashTimer <= 0) {
       player.wallSliding = true;
       player.wallNormalX = wallNx;
       player.wallNormalZ = 0;
@@ -610,8 +701,14 @@ export class PlayerPhysics {
       this.wallCoyoteTimer = 0.11;
       player.facingYaw = wallNx > 0 ? Math.PI / 2 : -Math.PI / 2;
       player.tailGliding = false;
+      this.wallSlideTickTimer -= dt;
+      if (this.wallSlideTickTimer <= 0 && player.vel.y < -0.5) {
+        events.wallSlidingTick = true;
+        this.wallSlideTickTimer = 0.085;
+      }
     } else {
       player.wallSliding = false;
+      this.wallSlideTickTimer = 0;
     }
 
     // Final Z=0 safety lock
@@ -654,6 +751,8 @@ export class PlayerPhysics {
       player.anim = 'spin_attack';
     } else if (player.groundPounding) {
       player.anim = 'ground_pound';
+    } else if (player.airDashTimer > 0) {
+      player.anim = 'air_dash';
     } else if (player.rollTimer > 0) {
       player.anim = 'roll_dash';
     } else if (player.wallSliding) {
@@ -666,6 +765,8 @@ export class PlayerPhysics {
       } else {
         player.anim = 'fall';
       }
+    } else if (this.skidTimer > 0 && horizSpeed > 1.8) {
+      player.anim = 'skid';
     } else if (this.landAnimTimer > 0 && horizSpeed < 1.5) {
       player.anim = 'land';
     } else if (horizSpeed > 6.4) {

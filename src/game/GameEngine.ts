@@ -9,6 +9,7 @@ import {
   type HudState,
   type LevelDefinition,
   type LevelProgress,
+  type LevelRank,
   type PhaseColor,
   type PlayerState,
   type SaveData,
@@ -42,6 +43,51 @@ type GameMode =
 
 const SAVE_KEY = 'kitsune_rush_25d_save_v2';
 const RESPAWN_FLASH_DURATION = 0.45;
+const COMBO_DURATION = 2.6;
+const FEVER_DURATION = 8.0;
+
+const RANK_ORDER: Record<LevelRank, number> = {
+  C: 1,
+  B: 2,
+  A: 3,
+  S: 4,
+};
+
+function isValidRank(val: unknown): val is LevelRank {
+  return val === 'S' || val === 'A' || val === 'B' || val === 'C';
+}
+
+function computeLevelRank(params: {
+  deaths: number;
+  cratesBroken: number;
+  totalCrates: number;
+  kiraLetters: [boolean, boolean, boolean, boolean];
+  starCrystals: [boolean, boolean, boolean];
+  clearTimeSec: number;
+}): LevelRank {
+  let score = 0;
+  if (params.deaths === 0) score += 35;
+  else if (params.deaths <= 1) score += 22;
+  else if (params.deaths <= 3) score += 10;
+
+  const crateRatio = params.totalCrates > 0 ? params.cratesBroken / params.totalCrates : 1;
+  score += Math.round(crateRatio * 25);
+
+  const kiraCount = params.kiraLetters.filter(Boolean).length;
+  score += kiraCount * 5;
+
+  const crystalCount = params.starCrystals.filter(Boolean).length;
+  score += crystalCount * 5;
+
+  if (params.clearTimeSec <= 75) score += 15;
+  else if (params.clearTimeSec <= 120) score += 10;
+  else if (params.clearTimeSec <= 180) score += 5;
+
+  if (score >= 82) return 'S';
+  if (score >= 62) return 'A';
+  if (score >= 42) return 'B';
+  return 'C';
+}
 
 function createDefaultSave(): SaveData {
   const levels: Record<number, LevelProgress> = {};
@@ -54,6 +100,7 @@ function createDefaultSave(): SaveData {
       starCrystals: [false, false, false],
       bestTimeSec: null,
       bestDeaths: null,
+      bestRank: null,
     };
   }
   return {
@@ -63,6 +110,8 @@ function createDefaultSave(): SaveData {
     musicVolume: 0.45,
     sfxVolume: 0.72,
     muted: false,
+    bloomEnabled: true,
+    screenShakeEnabled: true,
   };
 }
 
@@ -88,6 +137,12 @@ function loadSave(): SaveData {
           ? Math.max(0, Math.min(1, parsed.sfxVolume))
           : base.sfxVolume,
       muted: Boolean(parsed.muted),
+      bloomEnabled:
+        typeof parsed.bloomEnabled === 'boolean' ? parsed.bloomEnabled : base.bloomEnabled,
+      screenShakeEnabled:
+        typeof parsed.screenShakeEnabled === 'boolean'
+          ? parsed.screenShakeEnabled
+          : base.screenShakeEnabled,
     };
     if (parsed.levels && typeof parsed.levels === 'object') {
       for (const lvl of LEVELS) {
@@ -104,6 +159,7 @@ function loadSave(): SaveData {
                 : [false, false, false],
             bestTimeSec: typeof p.bestTimeSec === 'number' ? p.bestTimeSec : null,
             bestDeaths: typeof p.bestDeaths === 'number' ? p.bestDeaths : null,
+            bestRank: isValidRank(p.bestRank) ? p.bestRank : null,
           };
         }
       }
@@ -127,6 +183,9 @@ function createInitialPlayer(spawn: Vec3): PlayerState {
     invulnTimer: 0,
     spinTimer: 0,
     rollTimer: 0,
+    airDashTimer: 0,
+    airDashReady: true,
+    feverTimer: 0,
     groundPounding: false,
     tailGliding: false,
     doubleJumpUsed: false,
@@ -192,8 +251,12 @@ export class GameEngine {
   private elapsedSec = 0;
   private totalTime = 0;
   private hitStopTimer = 0;
+  private slowMoTimer = 0;
+  private slowMoScale = 1.0;
+  private footstepDustTimer = 0;
   private comboCount = 0;
   private comboTimer = 0;
+  private feverGemMilestone = 100;
   private prevBarrelPos: Vec3 | null = null;
   private barrelZoomTimer = 0;
   private fireworkTimer = 0;
@@ -250,6 +313,7 @@ export class GameEngine {
 
     this.scene = new THREE.Scene();
     this.cameraCtrl = new CameraController(window.innerWidth / Math.max(1, window.innerHeight));
+    this.cameraCtrl.setShakeEnabled(this.save.screenShakeEnabled);
 
     // Setup EffectComposer + UnrealBloomPass with graceful fallback
     this.initPostProcessing();
@@ -336,6 +400,12 @@ export class GameEngine {
         this.audio.setMuted(muted);
         this.persistSave();
       },
+      onSettingsChange: (bloom: boolean, screenShake: boolean) => {
+        this.save.bloomEnabled = bloom;
+        this.save.screenShakeEnabled = screenShake;
+        this.cameraCtrl.setShakeEnabled(screenShake);
+        this.persistSave();
+      },
       onBackToTitle: () => {
         this.audio.playSfx('ui_select');
         this.showTitle();
@@ -390,7 +460,7 @@ export class GameEngine {
   }
 
   private renderFrame(): void {
-    if (this.useBloom && this.composer) {
+    if (this.save.bloomEnabled && this.useBloom && this.composer) {
       try {
         this.composer.render();
         return;
@@ -780,8 +850,13 @@ export class GameEngine {
     this.deaths = 0;
     this.elapsedSec = 0;
     this.hitStopTimer = 0;
+    this.slowMoTimer = 0;
+    this.slowMoScale = 1.0;
+    this.footstepDustTimer = 0;
     this.comboCount = 0;
     this.comboTimer = 0;
+    this.feverGemMilestone = 100;
+    this.setAudioIntensity(1.0);
     this.prevBarrelPos = null;
     this.barrelZoomTimer = 0;
     this.respawnFlashTimer = 0;
@@ -800,6 +875,7 @@ export class GameEngine {
     this.props = new InteractiveProps(this.scene, level, this.vfx, {
       onGem: (count, pos) => {
         this.audio.playSfx('gem', 1 + Math.min(0.45, this.comboCount * 0.04));
+        this.checkFeverGemMilestone();
         if (count >= 5) {
           this.vfx?.spawnFloatingText(pos, `+${count}`, '#ffd45c');
         }
@@ -847,6 +923,7 @@ export class GameEngine {
       onGems: (count: number) => {
         this.enemyGems += count;
         this.bumpCombo();
+        this.checkFeverGemMilestone();
       },
     });
 
@@ -854,6 +931,7 @@ export class GameEngine {
     this.crates = new CrateSystem(this.scene, level.crates, this.vfx, {
       onGems: (count: number) => {
         this.crateGems += count;
+        this.checkFeverGemMilestone();
       },
       onCrateBroken: () => {
         this.bumpCombo();
@@ -864,6 +942,8 @@ export class GameEngine {
         this.player.vel.y = velY;
         this.player.grounded = false;
         this.player.doubleJumpUsed = false;
+        this.player.airDashReady = true;
+        this.player.airDashTimer = 0;
         this.player.groundPounding = false;
       },
       onHurtPlayer: (pos: Vec3) => {
@@ -894,6 +974,10 @@ export class GameEngine {
         onShake: (intensity: number) => this.cameraCtrl.addShake(intensity, 0.3),
         onPhaseChange: (phase: number) => {
           this.hud.showToast(`¡${level.bossConfig?.name ?? 'Jefe'} — Fase ${phase}!`, 2100);
+          if (phase >= 3) {
+            this.setAudioIntensity(1.12);
+            this.audio.playSfx('boss_roar', 1.12);
+          }
         },
       });
     }
@@ -915,9 +999,61 @@ export class GameEngine {
     }
   }
 
+  private setAudioIntensity(scale: number): void {
+    const maybe = this.audio as unknown as { setIntensity?: (s: number) => void };
+    maybe.setIntensity?.(scale);
+  }
+
+  private activateFever(): void {
+    this.player.feverTimer = FEVER_DURATION;
+    if (!this.player.hasShield) {
+      this.player.hasShield = true;
+    }
+    this.audio.playSfx('fever');
+    this.setAudioIntensity(1.10);
+    this.input.rumble(0.65, 220);
+    this.cameraCtrl.punchFov(4.0, 0.35);
+    this.vfx?.emit({
+      type: 'confetti',
+      pos: { x: this.player.pos.x, y: this.player.pos.y + 1.8, z: 0 },
+      scale: 1.3,
+    });
+    this.vfx?.spawnFloatingText(
+      { x: this.player.pos.x, y: this.player.pos.y + 2.45, z: 0 },
+      '¡FIEBRE KITSUNE!',
+      '#ffd45c'
+    );
+    this.hud.showToast('🔥 ¡FIEBRE KITSUNE! Velocidad + Escudo Espiritual', 2600);
+  }
+
+  private checkFeverGemMilestone(): void {
+    if (!this.props) return;
+    const total = this.props.getCollectedState().gems + this.crateGems + this.enemyGems;
+    if (total >= this.feverGemMilestone) {
+      while (total >= this.feverGemMilestone) {
+        this.feverGemMilestone += 100;
+      }
+      if (this.player.feverTimer <= 0) {
+        this.activateFever();
+      }
+    }
+  }
+
   private bumpCombo(): void {
     this.comboCount++;
-    this.comboTimer = 2.6;
+    this.comboTimer = COMBO_DURATION;
+    if (this.comboCount === 10 && this.player.feverTimer <= 0) {
+      this.activateFever();
+    } else if (
+      this.comboCount >= 5 &&
+      (this.comboCount === 5 || this.comboCount === 8 || this.comboCount % 4 === 0)
+    ) {
+      this.vfx?.spawnFloatingText(
+        { x: this.player.pos.x, y: this.player.pos.y + 2.1, z: 0 },
+        `x${this.comboCount} COMBO!`,
+        '#ffb84d'
+      );
+    }
   }
 
   private pauseGame(): void {
@@ -950,10 +1086,15 @@ export class GameEngine {
         onShake: (intensity: number) => this.cameraCtrl.addShake(intensity, 0.3),
         onPhaseChange: (phase: number) => {
           this.hud.showToast(`¡${this.activeLevel?.bossConfig?.name ?? 'Jefe'} — Fase ${phase}!`, 2100);
+          if (phase >= 3) {
+            this.setAudioIntensity(1.12);
+            this.audio.playSfx('boss_roar', 1.12);
+          }
         },
       });
     }
     this.props.setGoalLocked(true);
+    this.setAudioIntensity(this.player.feverTimer > 0 ? 1.10 : 1.0);
     this.audio.playTrack(this.trackForWorld(this.activeLevel.world));
   }
 
@@ -995,10 +1136,16 @@ export class GameEngine {
     this.player.groundPounding = false;
     this.player.tailGliding = false;
     this.player.doubleJumpUsed = false;
+    this.player.airDashReady = true;
+    this.player.airDashTimer = 0;
+    this.player.feverTimer = 0;
     this.player.wallSliding = false;
     this.player.spinTimer = 0;
     this.player.rollTimer = 0;
     this.player.invulnTimer = 1.45;
+    this.slowMoTimer = 0;
+    this.slowMoScale = 1.0;
+    this.setAudioIntensity(1.0);
     this.barrelZoomTimer = 0;
     this.prevBarrelPos = null;
     if (restoreHp) {
@@ -1079,7 +1226,30 @@ export class GameEngine {
       starCrystals: [false, false, false] as [boolean, boolean, boolean],
       bestTimeSec: null,
       bestDeaths: null,
+      bestRank: null,
     };
+
+    const rank = computeLevelRank({
+      deaths: this.deaths,
+      cratesBroken: crateCounts.broken,
+      totalCrates: crateCounts.total,
+      kiraLetters: collected.kiraLetters,
+      starCrystals: collected.starCrystals,
+      clearTimeSec: this.elapsedSec,
+    });
+    const prevRankOrder = prev.bestRank ? RANK_ORDER[prev.bestRank] : 0;
+    const isNewBestRank = RANK_ORDER[rank] > prevRankOrder;
+    const bestRank: LevelRank = isNewBestRank ? rank : (prev.bestRank ?? rank);
+
+    if (rank === 'S') {
+      this.audio.playSfx('rank_s');
+    }
+    this.vfx?.emit({
+      type: 'confetti',
+      pos: { x: this.player.pos.x, y: this.player.pos.y + 2.4, z: 0 },
+      scale: 1.5,
+    });
+    this.setAudioIntensity(1.0);
 
     this.save.levels[this.activeLevel.id] = {
       completed: true,
@@ -1099,6 +1269,7 @@ export class GameEngine {
         prev.bestDeaths === null
           ? this.deaths
           : Math.min(prev.bestDeaths, this.deaths),
+      bestRank,
     };
 
     if (this.activeLevel.id >= this.save.unlockedLevel && this.activeLevel.id < LEVELS.length) {
@@ -1108,6 +1279,7 @@ export class GameEngine {
 
     const result: LevelCompleteResult = {
       levelId: this.activeLevel.id,
+      levelCode: this.activeLevel.code,
       levelName: `${this.activeLevel.code} • ${this.activeLevel.name}`,
       gems: totalGemsEarned,
       totalGems: collected.totalGems,
@@ -1118,6 +1290,9 @@ export class GameEngine {
       kiraComplete,
       starCrystals: collected.starCrystals,
       clearTimeSec: this.elapsedSec,
+      deaths: this.deaths,
+      rank,
+      isNewBestRank,
       isFinalLevel: this.activeLevel.id === LEVELS.length,
       hasNextLevel: this.activeLevel.id < LEVELS.length,
     };
@@ -1188,14 +1363,26 @@ export class GameEngine {
       elapsedSec: this.elapsedSec,
       activeHint,
       comboCount: this.comboCount,
+      comboTimerRatio: Math.max(0, Math.min(1, this.comboTimer / COMBO_DURATION)),
+      airDashReady: this.player.airDashReady,
+      feverActive: this.player.feverTimer > 0,
     };
 
     if (this.boss && this.boss.isActive() && !this.boss.isDefeated()) {
-      const info = this.boss.getHudInfo();
+      const info = this.boss.getHudInfo() as {
+        hp: number;
+        maxHp: number;
+        name: string;
+        phase: number;
+        subtitle?: string;
+      };
       hudState.bossHp = info.hp;
       hudState.bossMaxHp = info.maxHp;
       hudState.bossName = info.name;
       hudState.bossPhase = info.phase;
+      if (info.subtitle) {
+        hudState.bossSubtitle = info.subtitle;
+      }
     }
 
     this.hud.update(hudState);
@@ -1245,6 +1432,7 @@ export class GameEngine {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) this.comboCount = 0;
     }
+    const prevFeverTimer = this.player.feverTimer;
 
     if (input.phasePressed && this.activeLevel.hasPhaseShift) {
       this.togglePhase();
@@ -1325,6 +1513,55 @@ export class GameEngine {
         this.cameraCtrl.punchFov(3.5, 0.24);
         this.vfx?.emit({ type: 'dust', pos: { ...this.player.pos }, scale: 0.9 });
       }
+      if (events.airDashStarted) {
+        this.audio.playSfx('air_dash');
+        this.cameraCtrl.punchFov(4.2, 0.28);
+        this.input.rumble(0.42, 110);
+        this.vfx?.emit({
+          type: 'foxfire_dash',
+          pos: { x: this.player.pos.x, y: this.player.pos.y + 0.85, z: 0 },
+          color: 0xffa64d,
+          scale: 1.15,
+        });
+      }
+      if (events.skidStarted) {
+        this.audio.playSfx('skid');
+        this.vfx?.emit({
+          type: 'skid_dust',
+          pos: { x: this.player.pos.x, y: this.player.pos.y + 0.08, z: 0 },
+          scale: 0.95,
+        });
+      }
+      if (events.wallSlidingTick) {
+        this.vfx?.emit({
+          type: 'wall_spark',
+          pos: {
+            x: this.player.pos.x - this.player.wallNormalX * 0.42,
+            y: this.player.pos.y + 0.75,
+            z: 0,
+          },
+          color: 0xffbe55,
+          scale: 0.85,
+        });
+      }
+      if (
+        this.player.grounded &&
+        Math.abs(this.player.vel.x) > 6.6 &&
+        this.player.rollTimer <= 0 &&
+        this.player.spinTimer <= 0
+      ) {
+        this.footstepDustTimer -= dt;
+        if (this.footstepDustTimer <= 0) {
+          this.footstepDustTimer = 0.14;
+          this.vfx?.emit({
+            type: 'dust',
+            pos: { x: this.player.pos.x, y: this.player.pos.y + 0.05, z: 0 },
+            scale: 0.48,
+          });
+        }
+      } else {
+        this.footstepDustTimer = 0;
+      }
       if (events.groundPoundStarted) {
         this.audio.playSfx('ground_pound', 1.2);
       }
@@ -1356,21 +1593,42 @@ export class GameEngine {
         this.crates.onPlayerStomp(boxId);
       }
 
-      if (this.player.spinTimer > 0 || this.player.rollTimer > 0) {
-        const radius = this.player.spinTimer > 0 ? SPIN_RADIUS : 1.05;
+      if (this.player.spinTimer > 0 || this.player.rollTimer > 0 || this.player.airDashTimer > 0) {
+        const radius =
+          this.player.spinTimer > 0
+            ? SPIN_RADIUS
+            : this.player.airDashTimer > 0
+            ? 1.25
+            : 1.05;
         this.crates.onPlayerSpinOrRoll(this.player.pos, radius);
         this.enemies.damageInRadius(this.player.pos, radius);
       }
 
       if (this.player.invulnTimer <= 0.6) {
-        if (this.player.spinTimer > 0 || this.player.groundPounding || this.player.rollTimer > 0) {
+        if (
+          this.player.spinTimer > 0 ||
+          this.player.groundPounding ||
+          this.player.rollTimer > 0 ||
+          this.player.airDashTimer > 0
+        ) {
           this.kira.setExpression('determined');
         } else {
           this.kira.clearExpressionOverride();
         }
       }
-    } else if (this.player.invulnTimer > 0) {
-      this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
+    } else {
+      if (this.player.invulnTimer > 0) {
+        this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
+      }
+      if (this.player.feverTimer > 0) {
+        this.player.feverTimer = Math.max(0, this.player.feverTimer - dt);
+      }
+    }
+
+    if (prevFeverTimer > 0 && this.player.feverTimer <= 0) {
+      const bossFinalPhase =
+        this.boss && this.boss.isActive() && !this.boss.isDefeated() && this.boss.getHudInfo().phase >= 3;
+      this.setAudioIntensity(bossFinalPhase ? 1.12 : 1.0);
     }
 
     // Ensure Z=0 lock before updating props/entities
@@ -1384,6 +1642,8 @@ export class GameEngine {
       this.player.vel = { x: 0, y: 0, z: 0 };
       this.player.grounded = false;
       this.player.doubleJumpUsed = false;
+      this.player.airDashReady = true;
+      this.player.airDashTimer = 0;
       this.player.groundPounding = false;
       this.player.tailGliding = false;
       const bDef = this.activeLevel.barrels.find((b) => b.id === propRes.enterBarrelId);
@@ -1402,6 +1662,8 @@ export class GameEngine {
       this.player.vel = { x: propRes.launchVel.x, y: propRes.launchVel.y, z: 0 };
       this.player.grounded = false;
       this.player.doubleJumpUsed = false;
+      this.player.airDashReady = true;
+      this.player.airDashTimer = 0;
       this.player.facingYaw = propRes.launchVel.x >= 0 ? Math.PI / 2 : -Math.PI / 2;
       this.barrelZoomTimer = 0.85;
       this.cameraCtrl.punchFov(5.5, 0.36);
@@ -1411,6 +1673,8 @@ export class GameEngine {
       this.player.vel.y = propRes.bounceVelY;
       this.player.grounded = false;
       this.player.doubleJumpUsed = false;
+      this.player.airDashReady = true;
+      this.player.airDashTimer = 0;
       this.player.groundPounding = false;
     }
     if (propRes.hurt) {
@@ -1432,6 +1696,8 @@ export class GameEngine {
       this.player.vel.y = enemyRes.bouncePlayerVelY;
       this.player.grounded = false;
       this.player.doubleJumpUsed = false;
+      this.player.airDashReady = true;
+      this.player.airDashTimer = 0;
       this.player.groundPounding = false;
     }
     if (enemyRes.hurtPlayer) {
@@ -1445,7 +1711,11 @@ export class GameEngine {
         const dx = this.player.pos.x - bc.arenaCenter.x;
         if (Math.abs(dx) <= bc.arenaRadius + 2.5) {
           this.boss.activate();
+          this.audio.playSfx('boss_roar');
           this.audio.playTrack('boss');
+          this.cameraCtrl.triggerBossIntro(bc.arenaCenter, 0.75);
+          this.cameraCtrl.addShake(0.42, 0.45);
+          this.input.rumble(0.65, 260);
           this.hud.showToast(`¡${bc.name.toUpperCase()}!`, 2400);
         }
       }
@@ -1466,15 +1736,34 @@ export class GameEngine {
           this.player.vel.y = bossRes.bouncePlayerVelY;
           this.player.grounded = false;
           this.player.doubleJumpUsed = false;
+          this.player.airDashReady = true;
+          this.player.airDashTimer = 0;
         }
         if (bossRes.hurtPlayer) {
           this.damagePlayer(bc.arenaCenter);
         }
         if (bossRes.justDefeated) {
           this.props.setGoalLocked(false);
+          this.slowMoTimer = 0.65;
+          this.slowMoScale = 0.22;
+          this.audio.playSfx('boss_ko');
           this.audio.playSfx('victory', 1.05);
+          this.setAudioIntensity(1.0);
           this.audio.playTrack(this.trackForWorld(this.activeLevel.world));
+          this.cameraCtrl.addShake(0.65, 0.55);
+          this.input.rumble(0.9, 420);
           this.hud.showToast(`¡${bc.name} derrotado! ¡Portal Torii abierto!`, 3000);
+          this.vfx?.emit({
+            type: 'boss_ko',
+            pos: { x: bc.arenaCenter.x, y: bc.arenaCenter.y + 1.8, z: 0 },
+            color: 0xffd45c,
+            scale: 1.5,
+          });
+          this.vfx?.emit({
+            type: 'confetti',
+            pos: { x: bc.arenaCenter.x, y: bc.arenaCenter.y + 3.2, z: 0 },
+            scale: 1.6,
+          });
           for (let i = 0; i < 4; i++) {
             this.vfx?.emit({
               type: 'firework',
@@ -1587,7 +1876,15 @@ export class GameEngine {
         }
       }
     } else if (this.mode === 'playing') {
-      this.stepGameplay(dt);
+      if (this.slowMoTimer > 0) {
+        this.slowMoTimer = Math.max(0, this.slowMoTimer - dt);
+        this.stepGameplay(dt * this.slowMoScale);
+        if (this.slowMoTimer <= 0) {
+          this.slowMoScale = 1.0;
+        }
+      } else {
+        this.stepGameplay(dt);
+      }
     } else if (this.mode === 'paused') {
       const inp = this.input.poll(this.player.grounded);
       if (inp.pausePressed) {

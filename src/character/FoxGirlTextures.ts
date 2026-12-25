@@ -15,6 +15,8 @@ export interface FoxGirlTextureSet {
   shadowRing: THREE.CanvasTexture;
   shadowGrounded: THREE.CanvasTexture;
   spinRibbon: THREE.CanvasTexture;
+  foxfireRibbon: THREE.CanvasTexture;
+  feverAura: THREE.CanvasTexture;
   shieldOrb: THREE.CanvasTexture;
   toonGradient: THREE.DataTexture;
   dispose: () => void;
@@ -249,22 +251,63 @@ function createFaceTexture(expr: FaceExpression): THREE.CanvasTexture {
     ctx.ellipse(0, irisY - irisRy * 0.52, irisRx * 1.12, irisRy * 0.66, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // Extra luminous golden crescent reflection along lower iris rim (jewel refraction!)
+    const crescentGrad = ctx.createRadialGradient(0, irisY + irisRy * 0.56, 4, 0, irisY + irisRy * 0.42, irisRx * 0.78);
+    crescentGrad.addColorStop(0, 'rgba(255, 250, 198, 0.98)');
+    crescentGrad.addColorStop(0.55, 'rgba(255, 196, 86, 0.58)');
+    crescentGrad.addColorStop(1, 'rgba(255, 146, 52, 0)');
+    ctx.fillStyle = crescentGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, irisY + irisRy * 0.48, irisRx * 0.68, irisRy * 0.30, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Soft outer luminous halo behind primary catchlight for extra crisp jewel sparkle
+    const catchGlow = ctx.createRadialGradient(-28, irisY - 34, 8, -28, irisY - 34, 44);
+    catchGlow.addColorStop(0, 'rgba(255, 255, 246, 0.65)');
+    catchGlow.addColorStop(0.55, 'rgba(255, 232, 182, 0.22)');
+    catchGlow.addColorStop(1, 'rgba(255, 232, 182, 0)');
+    ctx.fillStyle = catchGlow;
+    ctx.beginPath();
+    ctx.arc(-28, irisY - 34, 44, 0, Math.PI * 2);
+    ctx.fill();
+
     // Dual crisp white catchlights (consistent top-left studio key light!)
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.ellipse(-28, irisY - 34, 22, 26, -0.34, 0, Math.PI * 2);
+    ctx.ellipse(-28, irisY - 34, 24, 28, -0.34, 0, Math.PI * 2);
     ctx.fill();
 
     // Secondary crisp lower-right specular dot
     ctx.beginPath();
-    ctx.arc(30, irisY + 34, 11.5, 0, Math.PI * 2);
+    ctx.arc(31, irisY + 34, 12.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tiny delicate upper twinkle dot
-    ctx.fillStyle = 'rgba(255, 250, 234, 0.94)';
+    // Crisp 4-point jewel star glint on upper-right iris
+    const drawStarGlint = (sx: number, sy: number, outer: number, inner: number, color: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI) / 4;
+        const rad = i % 2 === 0 ? outer : inner;
+        const px = sx + Math.cos(ang) * rad;
+        const py = sy + Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawStarGlint(28, irisY - 39, 13.5, 3.6, 'rgba(255, 252, 238, 0.98)');
+    // Delicate lower-left jewel pinpoint
+    drawStarGlint(-38, irisY + 26, 8.5, 2.5, 'rgba(255, 244, 194, 0.92)');
+
+    // Crisp subtle warm-white lower iris rim arc
+    ctx.strokeStyle = 'rgba(255, 248, 206, 0.78)';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(27, irisY - 40, 7.5, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.ellipse(0, irisY + 6, irisRx * 0.74, irisRy * 0.76, 0, 0.28 * Math.PI, 0.72 * Math.PI);
+    ctx.stroke();
 
     ctx.restore(); // end sclera clip
 
@@ -901,6 +944,125 @@ function createSpinRibbonTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * Luminous peach-gold foxfire ribbon texture for Kira's dynamic world-space tail trail.
+ * U runs 0 (oldest tail fade) -> 1 (bright fresh tail tip); V runs edge -> core -> edge.
+ */
+function createFoxfireRibbonTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(512, 128);
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Outer warm peach-amber flame sheath
+  const outerGrad = ctx.createLinearGradient(0, 0, 0, h);
+  outerGrad.addColorStop(0, 'rgba(255, 118, 62, 0)');
+  outerGrad.addColorStop(0.22, 'rgba(255, 152, 74, 0.58)');
+  outerGrad.addColorStop(0.5, 'rgba(255, 240, 182, 1)');
+  outerGrad.addColorStop(0.78, 'rgba(255, 152, 74, 0.58)');
+  outerGrad.addColorStop(1, 'rgba(255, 118, 62, 0)');
+  ctx.fillStyle = outerGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Inner bright cream-gold ribbon core
+  const coreGrad = ctx.createLinearGradient(0, h * 0.24, 0, h * 0.76);
+  coreGrad.addColorStop(0, 'rgba(255, 252, 224, 0)');
+  coreGrad.addColorStop(0.5, 'rgba(255, 255, 240, 0.95)');
+  coreGrad.addColorStop(1, 'rgba(255, 252, 224, 0)');
+  ctx.fillStyle = coreGrad;
+  ctx.fillRect(0, h * 0.24, w, h * 0.52);
+
+  // Delicate silky sparkle streaks along ribbon length
+  ctx.strokeStyle = 'rgba(255, 250, 220, 0.65)';
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 8; i++) {
+    const sy = 26 + ((i * 37) % 76);
+    const sx = ((i * 93) % 360) + 20;
+    const len = 46 + (i % 3) * 28;
+    ctx.lineWidth = 2.2 + (i % 2) * 1.4;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + len, sy + Math.sin(i * 1.9) * 5);
+    ctx.stroke();
+  }
+
+  // Smooth fade-out mask toward tail end (x = 0) and crisp soft cap at tip (x = w)
+  ctx.globalCompositeOperation = 'destination-in';
+  const maskGrad = ctx.createLinearGradient(0, 0, w, 0);
+  maskGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  maskGrad.addColorStop(0.32, 'rgba(255, 255, 255, 0.58)');
+  maskGrad.addColorStop(0.84, 'rgba(255, 255, 255, 1)');
+  maskGrad.addColorStop(1, 'rgba(255, 255, 255, 0.35)');
+  ctx.fillStyle = maskGrad;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+
+  return finalizeTexture(canvas, { wrap: THREE.ClampToEdgeWrapping });
+}
+
+/**
+ * Rising golden shimmer strands & sparkle motes for ¡Fiebre Kitsune! aura.
+ */
+function createFeverAuraTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Soft golden flame curtain strongest near bottom/middle, fading cleanly at top
+  const baseGrad = ctx.createLinearGradient(0, h, 0, 0);
+  baseGrad.addColorStop(0, 'rgba(255, 204, 92, 0.0)');
+  baseGrad.addColorStop(0.18, 'rgba(255, 214, 112, 0.62)');
+  baseGrad.addColorStop(0.55, 'rgba(255, 178, 86, 0.34)');
+  baseGrad.addColorStop(1, 'rgba(255, 244, 180, 0.0)');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Vertical golden shimmer ribbons
+  for (let i = 0; i < 10; i++) {
+    const x = (i + 0.5) * (w / 10);
+    const rg = ctx.createLinearGradient(x, h, x, 0);
+    rg.addColorStop(0, 'rgba(255, 248, 200, 0)');
+    rg.addColorStop(0.32, 'rgba(255, 246, 186, 0.85)');
+    rg.addColorStop(0.76, 'rgba(255, 188, 92, 0.45)');
+    rg.addColorStop(1, 'rgba(255, 248, 200, 0)');
+    ctx.strokeStyle = rg;
+    ctx.lineWidth = 4 + (i % 3) * 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x, h);
+    ctx.bezierCurveTo(
+      x + Math.sin(i * 1.7) * 14,
+      h * 0.66,
+      x - Math.cos(i * 1.3) * 14,
+      h * 0.34,
+      x,
+      0,
+    );
+    ctx.stroke();
+  }
+
+  // Crisp rising 4-point star sparkles
+  ctx.fillStyle = 'rgba(255, 255, 232, 0.96)';
+  for (let i = 0; i < 14; i++) {
+    const sx = ((i * 53 + 17) % (w - 20)) + 10;
+    const sy = ((i * 71 + 23) % (h - 40)) + 20;
+    const r = 4.5 + (i % 3) * 2.2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - r);
+    ctx.lineTo(sx + r * 0.32, sy - r * 0.32);
+    ctx.lineTo(sx + r, sy);
+    ctx.lineTo(sx + r * 0.32, sy + r * 0.32);
+    ctx.lineTo(sx, sy + r);
+    ctx.lineTo(sx - r * 0.32, sy + r * 0.32);
+    ctx.lineTo(sx - r, sy);
+    ctx.lineTo(sx - r * 0.32, sy - r * 0.32);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  return finalizeTexture(canvas, { wrap: THREE.RepeatWrapping });
+}
+
+/**
  * Glowing kitsune-spirit diamond lattice aura texture for Spirit Shield.
  */
 function createShieldOrbTexture(): THREE.CanvasTexture {
@@ -946,6 +1108,8 @@ export function createFoxGirlTextures(): FoxGirlTextureSet {
   const shadowRing = createShadowRingTexture(false);
   const shadowGrounded = createShadowRingTexture(true);
   const spinRibbon = createSpinRibbonTexture();
+  const foxfireRibbon = createFoxfireRibbonTexture();
+  const feverAura = createFeverAuraTexture();
   const shieldOrb = createShieldOrbTexture();
   const toonGradient = createToonGradient();
 
@@ -962,6 +1126,8 @@ export function createFoxGirlTextures(): FoxGirlTextureSet {
     shadowRing.dispose();
     shadowGrounded.dispose();
     spinRibbon.dispose();
+    foxfireRibbon.dispose();
+    feverAura.dispose();
     shieldOrb.dispose();
     toonGradient.dispose();
   };
@@ -979,6 +1145,8 @@ export function createFoxGirlTextures(): FoxGirlTextureSet {
     shadowRing,
     shadowGrounded,
     spinRibbon,
+    foxfireRibbon,
+    feverAura,
     shieldOrb,
     toonGradient,
     dispose,

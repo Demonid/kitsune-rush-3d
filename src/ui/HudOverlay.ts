@@ -73,6 +73,12 @@ function ensureHudStyles(): void {
       gap: 9px;
       padding: 6px 13px;
       border-radius: 999px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .kr-hud-vitals.is-hurt {
+      border-color: rgba(255, 78, 102, 0.92);
+      box-shadow: 0 0 20px rgba(255, 65, 92, 0.65), 0 10px 28px rgba(0, 0, 0, 0.4);
+      animation: krHudHurtShake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97);
     }
     .kr-hud-hearts {
       display: flex;
@@ -90,6 +96,40 @@ function ensureHudStyles(): void {
       filter: grayscale(1);
       transform: scale(0.84);
     }
+
+    /* Foxfire Air-Dash Ready Flame Icon */
+    .kr-hud-dash {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 200, 120, 0.35);
+      background: rgba(255, 160, 80, 0.12);
+      transition: transform 0.22s cubic-bezier(0.22, 1.6, 0.36, 1), opacity 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .kr-hud-dash svg {
+      width: 17px;
+      height: 17px;
+    }
+    .kr-hud-dash.is-ready {
+      border-color: rgba(255, 214, 102, 0.95);
+      background: radial-gradient(circle at 50% 60%, rgba(255, 198, 92, 0.42), rgba(244, 106, 62, 0.24));
+      box-shadow: 0 0 14px rgba(255, 168, 72, 0.68), inset 0 0 6px rgba(255, 240, 180, 0.4);
+      animation: krFlamePulse 1.4s ease-in-out infinite;
+    }
+    .kr-hud-dash.is-spent {
+      opacity: 0.36;
+      filter: grayscale(0.88);
+      transform: scale(0.86);
+      box-shadow: none;
+      animation: none;
+    }
+    .kr-hud-dash.is-recharge {
+      animation: krPop 0.28s cubic-bezier(0.22, 1.6, 0.36, 1);
+    }
+
     .kr-hud-shield {
       display: inline-flex;
       align-items: center;
@@ -137,29 +177,50 @@ function ensureHudStyles(): void {
       min-width: 210px;
     }
     .kr-hud-boss {
-      width: min(440px, 42vw);
-      padding: 8px 16px 10px;
+      width: min(460px, 44vw);
+      padding: 9px 16px 11px;
       border-radius: 16px;
-      border-color: rgba(255, 120, 130, 0.62);
-      background: linear-gradient(160deg, rgba(58, 18, 28, 0.88), rgba(24, 12, 20, 0.84));
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48), 0 0 24px rgba(255, 80, 100, 0.28);
+      border-color: rgba(255, 120, 130, 0.68);
+      background: linear-gradient(160deg, rgba(58, 18, 28, 0.9), rgba(24, 12, 20, 0.86));
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52), 0 0 26px rgba(255, 80, 100, 0.32);
     }
     .kr-hud-boss.is-hidden {
       display: none;
     }
+    .kr-hud-boss.is-entering {
+      animation: krBossEnter 0.55s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+    }
     .kr-hud-boss-head {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
+      gap: 10px;
       margin-bottom: 6px;
     }
+    .kr-hud-boss-titles {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
     .kr-hud-boss-name {
-      font-size: 13px;
-      font-weight: 900;
+      font-size: 13.5px;
+      font-weight: 950;
       letter-spacing: 0.9px;
       text-transform: uppercase;
-      color: #ffe0b8;
-      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.72);
+      color: #ffe4c4;
+      line-height: 1.1;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.78);
+    }
+    .kr-hud-boss-subtitle {
+      font-size: 10.5px;
+      font-weight: 800;
+      font-style: italic;
+      letter-spacing: 0.5px;
+      color: rgba(255, 206, 168, 0.86);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
+    }
+    .kr-hud-boss-subtitle.is-hidden {
+      display: none;
     }
     .kr-hud-boss-phase {
       font-size: 10px;
@@ -167,10 +228,11 @@ function ensureHudStyles(): void {
       letter-spacing: 0.6px;
       text-transform: uppercase;
       color: #ffaaa0;
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 999px;
       background: rgba(255, 80, 96, 0.24);
       border: 1px solid rgba(255, 135, 135, 0.48);
+      flex-shrink: 0;
     }
     .kr-hud-boss-track {
       position: relative;
@@ -280,6 +342,10 @@ function ensureHudStyles(): void {
       font-size: 15px;
       font-variant-numeric: tabular-nums;
       text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+      transform-origin: center;
+    }
+    .kr-hud-stat.is-pop {
+      animation: krStatPop 0.26s cubic-bezier(0.22, 1.7, 0.36, 1);
     }
     .kr-hud-stat-sub {
       font-size: 11px;
@@ -345,37 +411,79 @@ function ensureHudStyles(): void {
       gap: 7px;
     }
     .kr-hud-timer {
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 900;
       font-variant-numeric: tabular-nums;
       color: #ffe8cf;
-      padding: 3px 11px;
+      padding: 3.5px 11px;
       border-radius: 999px;
-      letter-spacing: 0.4px;
+      letter-spacing: 0.35px;
+      min-width: 58px;
+      text-align: center;
     }
+
+    /* Live Combo Multiplier Pill + Decay Bar + ¡FIEBRE KITSUNE! */
     .kr-hud-combo {
-      padding: 3px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 950;
-      letter-spacing: 0.5px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 4px 13px 5px;
+      border-radius: 13px;
       color: #2b1308;
       background: linear-gradient(135deg, #ffe873, #f4a261 60%, #ff8fa3);
-      box-shadow: 0 0 16px rgba(255, 190, 96, 0.72);
+      box-shadow: 0 0 18px rgba(255, 190, 96, 0.72), 0 6px 14px rgba(0, 0, 0, 0.35);
       border: 1.5px solid #fff4cc;
-      transform: scale(0.8);
+      transform: scale(0.75);
       opacity: 0;
+      pointer-events: none;
       transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1.6, 0.36, 1);
+      overflow: hidden;
     }
     .kr-hud-combo.is-active {
       opacity: 1;
       transform: scale(1);
     }
     .kr-hud-combo.is-pop {
-      animation: krPop 0.25s ease;
+      animation: krComboPop 0.25s cubic-bezier(0.22, 1.65, 0.36, 1);
+    }
+    .kr-hud-combo.is-fever {
+      background: linear-gradient(90deg, #ffe66d, #ff8fa3, #a0e9ff, #ffd166, #ff8fab, #ffe66d);
+      background-size: 320% 100%;
+      border-color: #fffbe0;
+      color: #240d0a;
+      box-shadow: 0 0 26px rgba(255, 214, 102, 0.92), 0 0 42px rgba(255, 128, 178, 0.55);
+      animation: krFeverShift 2.2s linear infinite, krFeverPulse 0.85s ease-in-out infinite;
+    }
+    .kr-hud-combo-label {
+      font-size: 12px;
+      font-weight: 950;
+      letter-spacing: 0.55px;
+      white-space: nowrap;
+      line-height: 1.1;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.42);
+    }
+    .kr-hud-combo-bar {
+      width: 100%;
+      min-width: 68px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(36, 14, 10, 0.28);
+      overflow: hidden;
+    }
+    .kr-hud-combo-bar-fill {
+      height: 100%;
+      width: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #7c1f0e, #ffffff);
+      transition: width 0.06s linear;
+    }
+    .kr-hud-combo.is-fever .kr-hud-combo-bar-fill {
+      background: linear-gradient(90deg, #ffffff, #fff2a6, #ffffff);
     }
 
-    /* Toast (placed inside .kr-hud-tc flex flow so it NEVER overlaps Boss HP or Phase pill) */
+    /* Toast (inside .kr-hud-tc flex flow so it NEVER overlaps Boss HP or Phase pill) */
     .kr-hud-toast {
       margin-top: 2px;
       padding: 7px 20px;
@@ -479,9 +587,43 @@ function ensureHudStyles(): void {
       0%, 100% { filter: brightness(1); }
       50% { filter: brightness(1.22); }
     }
+    @keyframes krFlamePulse {
+      0%, 100% { transform: scale(1); filter: brightness(1); }
+      50% { transform: scale(1.08); filter: brightness(1.2); }
+    }
+    @keyframes krBossEnter {
+      0% { opacity: 0; transform: translateY(-28px) scale(0.9); filter: brightness(1.4); }
+      65% { opacity: 1; transform: translateY(4px) scale(1.02); filter: brightness(1.1); }
+      100% { opacity: 1; transform: translateY(0) scale(1); filter: brightness(1); }
+    }
+    @keyframes krHudHurtShake {
+      0%, 100% { transform: translateX(0); }
+      18% { transform: translateX(-6px); }
+      38% { transform: translateX(6px); }
+      58% { transform: translateX(-4px); }
+      78% { transform: translateX(3px); }
+    }
+    @keyframes krStatPop {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.28); filter: brightness(1.3); }
+      100% { transform: scale(1); }
+    }
+    @keyframes krComboPop {
+      0% { transform: scale(0.92); }
+      50% { transform: scale(1.18); }
+      100% { transform: scale(1); }
+    }
+    @keyframes krFeverShift {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 320% 50%; }
+    }
+    @keyframes krFeverPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
     @keyframes krPop {
       0% { transform: scale(1); }
-      45% { transform: scale(1.22); }
+      45% { transform: scale(1.24); }
       100% { transform: scale(1); }
     }
     @media (max-width: 720px) {
@@ -497,6 +639,14 @@ const HEART_SVG = `
   <svg viewBox="0 0 24 24" class="kr-hud-heart" aria-hidden="true">
     <path fill="#ff5d73" stroke="#ffd8e0" stroke-width="1.4"
       d="M12 20.6l-1.45-1.32C5.4 14.6 2 11.52 2 7.72 2 4.64 4.42 2.25 7.5 2.25c1.74 0 3.41.81 4.5 2.09 1.09-1.28 2.76-2.09 4.5-2.09 3.08 0 5.5 2.39 5.5 5.47 0 3.8-3.4 6.88-8.55 11.57L12 20.6z"/>
+  </svg>`;
+
+const FOXFIRE_FLAME_SVG = `
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="#ff8547" stroke="#fff3c4" stroke-width="1.2"
+      d="M12.4 2.2c.2 2.9-1.4 4.6-2.8 6.1C7.6 10.4 6 12.1 6 15a6 6 0 0 0 12 0c0-2.6-1.4-4.7-2.6-6.2-.1 1.6-.9 2.7-1.9 3.1.4-2.8.1-6.5-1.1-9.7z"/>
+    <path fill="#ffe878"
+      d="M12 12.2c.3 1.4-.4 2.3-1.1 3.1-.7.8-1.1 1.5-1.1 2.4a2.2 2.2 0 0 0 4.4 0c0-1.1-.6-2-1.2-2.7-.2.6-.5 1-.9 1.1.2-1.2.2-2.5-.1-3.9z"/>
   </svg>`;
 
 const GEM_SVG = `
@@ -520,11 +670,13 @@ const CRYSTAL_SVG = `
 
 const KIRA_CHARS = ['K', 'I', 'R', 'A'] as const;
 
-function formatTime(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${m}:${r.toString().padStart(2, '0')}`;
+function formatTimeTenths(sec: number): string {
+  const tenthsTotal = Math.max(0, Math.floor(sec * 10));
+  const tenths = tenthsTotal % 10;
+  const totalSec = Math.floor(tenthsTotal / 10);
+  const m = Math.floor(totalSec / 60);
+  const r = totalSec % 60;
+  return `${m}:${r.toString().padStart(2, '0')}.${tenths}`;
 }
 
 export class HudOverlay {
@@ -533,13 +685,16 @@ export class HudOverlay {
 
   private levelNumEl: HTMLSpanElement;
   private levelNameEl: HTMLSpanElement;
+  private vitalsEl: HTMLDivElement;
   private heartsEl: HTMLDivElement;
+  private dashEl: HTMLDivElement;
   private shieldEl: HTMLDivElement;
   private deathsWrapEl: HTMLDivElement;
   private deathsValEl: HTMLSpanElement;
 
   private bossWrapEl: HTMLDivElement;
   private bossNameEl: HTMLSpanElement;
+  private bossSubtitleEl: HTMLSpanElement;
   private bossPhaseEl: HTMLSpanElement;
   private bossFillEl: HTMLDivElement;
   private bossLagEl: HTMLDivElement;
@@ -548,6 +703,8 @@ export class HudOverlay {
   private phaseTextEl: HTMLSpanElement;
   private phaseKeyEl: HTMLSpanElement;
 
+  private gemStatEl: HTMLDivElement;
+  private crateStatEl: HTMLDivElement;
   private gemsEl: HTMLSpanElement;
   private gemsTotalEl: HTMLSpanElement;
   private cratesEl: HTMLSpanElement;
@@ -555,7 +712,10 @@ export class HudOverlay {
   private letterEls: HTMLDivElement[] = [];
   private crystalEls: HTMLDivElement[] = [];
   private timerEl: HTMLDivElement;
+
   private comboEl: HTMLDivElement;
+  private comboLabelEl: HTMLSpanElement;
+  private comboBarFillEl: HTMLDivElement;
 
   private toastEl: HTMLDivElement;
   private hintEl: HTMLDivElement;
@@ -564,9 +724,14 @@ export class HudOverlay {
   private toastTimer: number | null = null;
   private bossLagTimer: number | null = null;
   private lastBossPct = 100;
+  private bossVisible = false;
   private lastInputMode: 'xbox' | 'keyboard' | null = null;
   private lastHasPhaseShift: boolean | null = null;
   private lastMaxHp = -1;
+  private lastHp = -1;
+  private lastGems = -1;
+  private lastCrates = -1;
+  private lastDashReady: boolean | null = null;
   private lastDeaths = -1;
   private lastCombo = 0;
 
@@ -585,6 +750,7 @@ export class HudOverlay {
         <div class="kr-hud-vitals-row">
           <div class="kr-hud-vitals kr-hud-glass">
             <div class="kr-hud-hearts"></div>
+            <div class="kr-hud-dash is-ready" title="Impulso Aéreo (Foxfire Dash)">${FOXFIRE_FLAME_SVG}</div>
             <div class="kr-hud-shield is-hidden">✦ ESCUDO</div>
           </div>
           <div class="kr-hud-deaths kr-hud-glass" title="Caídas en este nivel">
@@ -596,7 +762,10 @@ export class HudOverlay {
       <div class="kr-hud-tc">
         <div class="kr-hud-boss kr-hud-glass is-hidden">
           <div class="kr-hud-boss-head">
-            <span class="kr-hud-boss-name">Lord Kitsunebi</span>
+            <div class="kr-hud-boss-titles">
+              <span class="kr-hud-boss-name">Lord Kitsunebi</span>
+              <span class="kr-hud-boss-subtitle is-hidden"></span>
+            </div>
             <span class="kr-hud-boss-phase">Fase 1</span>
           </div>
           <div class="kr-hud-boss-track">
@@ -615,9 +784,9 @@ export class HudOverlay {
 
       <div class="kr-hud-tr">
         <div class="kr-hud-counters kr-hud-glass">
-          <div class="kr-hud-stat">${GEM_SVG}<span class="kr-hud-gems">0</span><span class="kr-hud-stat-sub kr-hud-gems-total">/0</span></div>
+          <div class="kr-hud-stat kr-hud-stat-gem">${GEM_SVG}<span class="kr-hud-gems">0</span><span class="kr-hud-stat-sub kr-hud-gems-total">/0</span></div>
           <div class="kr-hud-sep"></div>
-          <div class="kr-hud-stat">${CRATE_SVG}<span class="kr-hud-crates">0</span><span class="kr-hud-stat-sub kr-hud-crates-total">/0</span></div>
+          <div class="kr-hud-stat kr-hud-stat-crate">${CRATE_SVG}<span class="kr-hud-crates">0</span><span class="kr-hud-stat-sub kr-hud-crates-total">/0</span></div>
         </div>
         <div class="kr-hud-collectibles kr-hud-glass">
           <div class="kr-hud-kira">
@@ -629,8 +798,11 @@ export class HudOverlay {
           </div>
         </div>
         <div class="kr-hud-meta-row">
-          <div class="kr-hud-combo">x2 ¡COMBO!</div>
-          <div class="kr-hud-timer kr-hud-glass">0:00</div>
+          <div class="kr-hud-combo">
+            <span class="kr-hud-combo-label">🔥 x2 COMBO</span>
+            <div class="kr-hud-combo-bar"><div class="kr-hud-combo-bar-fill"></div></div>
+          </div>
+          <div class="kr-hud-timer kr-hud-glass">0:00.0</div>
         </div>
       </div>
 
@@ -642,13 +814,16 @@ export class HudOverlay {
 
     this.levelNumEl = this.root.querySelector('.kr-hud-level-num')!;
     this.levelNameEl = this.root.querySelector('.kr-hud-level-name')!;
+    this.vitalsEl = this.root.querySelector('.kr-hud-vitals')!;
     this.heartsEl = this.root.querySelector('.kr-hud-hearts')!;
+    this.dashEl = this.root.querySelector('.kr-hud-dash')!;
     this.shieldEl = this.root.querySelector('.kr-hud-shield')!;
     this.deathsWrapEl = this.root.querySelector('.kr-hud-deaths')!;
     this.deathsValEl = this.root.querySelector('.kr-hud-deaths-val')!;
 
     this.bossWrapEl = this.root.querySelector('.kr-hud-boss')!;
     this.bossNameEl = this.root.querySelector('.kr-hud-boss-name')!;
+    this.bossSubtitleEl = this.root.querySelector('.kr-hud-boss-subtitle')!;
     this.bossPhaseEl = this.root.querySelector('.kr-hud-boss-phase')!;
     this.bossFillEl = this.root.querySelector('.kr-hud-boss-fill')!;
     this.bossLagEl = this.root.querySelector('.kr-hud-boss-lag')!;
@@ -657,6 +832,8 @@ export class HudOverlay {
     this.phaseTextEl = this.root.querySelector('.kr-hud-phase-text')!;
     this.phaseKeyEl = this.root.querySelector('.kr-hud-phase-key')!;
 
+    this.gemStatEl = this.root.querySelector('.kr-hud-stat-gem')!;
+    this.crateStatEl = this.root.querySelector('.kr-hud-stat-crate')!;
     this.gemsEl = this.root.querySelector('.kr-hud-gems')!;
     this.gemsTotalEl = this.root.querySelector('.kr-hud-gems-total')!;
     this.cratesEl = this.root.querySelector('.kr-hud-crates')!;
@@ -664,7 +841,10 @@ export class HudOverlay {
     this.letterEls = Array.from(this.root.querySelectorAll('.kr-hud-letter'));
     this.crystalEls = Array.from(this.root.querySelectorAll('.kr-hud-crystal'));
     this.timerEl = this.root.querySelector('.kr-hud-timer')!;
+
     this.comboEl = this.root.querySelector('.kr-hud-combo')!;
+    this.comboLabelEl = this.root.querySelector('.kr-hud-combo-label')!;
+    this.comboBarFillEl = this.root.querySelector('.kr-hud-combo-bar-fill')!;
 
     this.toastEl = this.root.querySelector('.kr-hud-toast')!;
     this.hintEl = this.root.querySelector('.kr-hud-hint')!;
@@ -686,7 +866,7 @@ export class HudOverlay {
     this.levelNumEl.textContent = code;
     this.levelNameEl.textContent = state.levelName;
 
-    // Hearts
+    // Hearts + subtle damage shake
     if (this.lastMaxHp !== state.maxHp) {
       this.heartsEl.innerHTML = HEART_SVG.repeat(Math.max(1, state.maxHp));
       this.lastMaxHp = state.maxHp;
@@ -695,6 +875,23 @@ export class HudOverlay {
     heartSvgs.forEach((el, idx) => {
       el.classList.toggle('is-empty', idx >= state.hp);
     });
+    if (this.lastHp > 0 && state.hp < this.lastHp) {
+      this.vitalsEl.classList.remove('is-hurt');
+      void this.vitalsEl.offsetWidth;
+      this.vitalsEl.classList.add('is-hurt');
+    }
+    this.lastHp = state.hp;
+
+    // Foxfire Dash Ready Flame icon
+    const dashReady = state.airDashReady !== false;
+    this.dashEl.classList.toggle('is-ready', dashReady);
+    this.dashEl.classList.toggle('is-spent', !dashReady);
+    if (this.lastDashReady === false && dashReady) {
+      this.dashEl.classList.remove('is-recharge');
+      void this.dashEl.offsetWidth;
+      this.dashEl.classList.add('is-recharge');
+    }
+    this.lastDashReady = dashReady;
 
     // Shield
     this.shieldEl.classList.toggle('is-hidden', !state.hasShield);
@@ -711,11 +908,23 @@ export class HudOverlay {
       this.lastDeaths = deaths;
     }
 
-    // Boss HP bar with delayed damage lag trail
+    // Boss HP bar with subtitle + entrance animation + delayed damage lag trail
     if (state.bossHp !== undefined && state.bossMaxHp && state.bossMaxHp > 0) {
-      this.bossWrapEl.classList.remove('is-hidden');
+      if (!this.bossVisible) {
+        this.bossVisible = true;
+        this.bossWrapEl.classList.remove('is-hidden', 'is-entering');
+        void this.bossWrapEl.offsetWidth;
+        this.bossWrapEl.classList.add('is-entering');
+      }
       const pct = Math.max(0, Math.min(100, (state.bossHp / state.bossMaxHp) * 100));
       this.bossNameEl.textContent = state.bossName || 'Jefe de Mundo';
+      if (state.bossSubtitle) {
+        this.bossSubtitleEl.textContent = state.bossSubtitle;
+        this.bossSubtitleEl.classList.remove('is-hidden');
+      } else {
+        this.bossSubtitleEl.textContent = '';
+        this.bossSubtitleEl.classList.add('is-hidden');
+      }
       this.bossPhaseEl.textContent = `Fase ${state.bossPhase ?? 1}`;
       this.bossFillEl.style.width = `${pct}%`;
 
@@ -734,7 +943,9 @@ export class HudOverlay {
       }
       this.lastBossPct = pct;
     } else {
+      this.bossVisible = false;
       this.bossWrapEl.classList.add('is-hidden');
+      this.bossWrapEl.classList.remove('is-entering');
       this.lastBossPct = 100;
       this.bossLagEl.style.width = '100%';
       this.bossFillEl.style.width = '100%';
@@ -752,11 +963,24 @@ export class HudOverlay {
       this.phasePillEl.classList.add('is-hidden');
     }
 
-    // Counters
+    // Counters + pickup scale pop
     this.gemsEl.textContent = String(state.gems);
     this.gemsTotalEl.textContent = state.totalGems > 0 ? `/${state.totalGems}` : '';
+    if (this.lastGems >= 0 && state.gems > this.lastGems) {
+      this.gemStatEl.classList.remove('is-pop');
+      void this.gemStatEl.offsetWidth;
+      this.gemStatEl.classList.add('is-pop');
+    }
+    this.lastGems = state.gems;
+
     this.cratesEl.textContent = String(state.cratesBroken);
     this.cratesTotalEl.textContent = `/${state.totalCrates}`;
+    if (this.lastCrates >= 0 && state.cratesBroken > this.lastCrates) {
+      this.crateStatEl.classList.remove('is-pop');
+      void this.crateStatEl.offsetWidth;
+      this.crateStatEl.classList.add('is-pop');
+    }
+    this.lastCrates = state.cratesBroken;
 
     // K-I-R-A letters
     state.kiraLetters.forEach((got, i) => {
@@ -768,20 +992,33 @@ export class HudOverlay {
       if (this.crystalEls[i]) this.crystalEls[i].classList.toggle('is-got', got);
     });
 
-    // Timer
-    this.timerEl.textContent = formatTime(state.elapsedSec);
+    // Crisp tabular tenths-of-a-second timer
+    this.timerEl.textContent = formatTimeTenths(state.elapsedSec);
 
-    // Combo
-    if (state.comboCount >= 2) {
-      this.comboEl.textContent = `x${state.comboCount} ¡COMBO!`;
+    // Live Combo Multiplier Pill + Decay Bar + ¡FIEBRE KITSUNE!
+    const fever = Boolean(state.feverActive);
+    const ratio = Math.max(0, Math.min(1, state.comboTimerRatio ?? 0));
+    if (fever || state.comboCount >= 2) {
       this.comboEl.classList.add('is-active');
-      if (state.comboCount > this.lastCombo) {
+      this.comboEl.classList.toggle('is-fever', fever);
+      if (fever) {
+        this.comboLabelEl.textContent =
+          state.comboCount >= 2
+            ? `✨ x${state.comboCount} ¡FIEBRE KITSUNE!`
+            : `✨ ¡FIEBRE KITSUNE!`;
+        this.comboBarFillEl.style.width = `${ratio > 0.02 ? ratio * 100 : 100}%`;
+      } else {
+        this.comboLabelEl.textContent = `🔥 x${state.comboCount} COMBO`;
+        this.comboBarFillEl.style.width = `${ratio * 100}%`;
+      }
+      if (state.comboCount > this.lastCombo && !fever) {
         this.comboEl.classList.remove('is-pop');
         void this.comboEl.offsetWidth;
         this.comboEl.classList.add('is-pop');
       }
     } else {
-      this.comboEl.classList.remove('is-active');
+      this.comboEl.classList.remove('is-active', 'is-fever');
+      this.comboBarFillEl.style.width = '0%';
     }
     this.lastCombo = state.comboCount;
 
@@ -830,7 +1067,7 @@ export class HudOverlay {
       this.controlsEl.innerHTML = `
         <span class="kr-hud-ctrl"><span class="kr-hud-glyph is-xbox-a">A</span>Saltar</span>
         <span class="kr-hud-ctrl"><span class="kr-hud-glyph is-xbox-x">X</span>Giro</span>
-        <span class="kr-hud-ctrl"><span class="kr-hud-glyph is-xbox-b">B</span>Rodar</span>
+        <span class="kr-hud-ctrl"><span class="kr-hud-glyph is-xbox-b">B</span>Rodar / Dash</span>
         ${hasPhaseShift ? `<span class="kr-hud-ctrl"><span class="kr-hud-glyph is-xbox-y">Y</span>Fase</span>` : ''}
         <span class="kr-hud-ctrl kr-hud-ctrl-wall">Muro + <span class="kr-hud-glyph is-xbox-a">A</span>Salto Pared</span>
       `;
@@ -838,7 +1075,7 @@ export class HudOverlay {
       this.controlsEl.innerHTML = `
         <span class="kr-hud-ctrl"><span class="kr-hud-glyph is-kb">Espacio</span>Saltar</span>
         <span class="kr-hud-ctrl"><span class="kr-hud-glyph is-kb">J</span>Giro</span>
-        <span class="kr-hud-ctrl"><span class="kr-hud-glyph is-kb">Shift</span>Rodar</span>
+        <span class="kr-hud-ctrl"><span class="kr-hud-glyph is-kb">Shift</span>Rodar / Dash</span>
         ${hasPhaseShift ? `<span class="kr-hud-ctrl"><span class="kr-hud-glyph is-kb">E</span>Fase</span>` : ''}
         <span class="kr-hud-ctrl kr-hud-ctrl-wall">Muro + <span class="kr-hud-glyph is-kb">Espacio</span>Salto Pared</span>
       `;

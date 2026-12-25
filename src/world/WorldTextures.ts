@@ -23,6 +23,14 @@ export interface WorldTextureSet {
   rockBump: THREE.CanvasTexture;
   stoneBump: THREE.CanvasTexture;
   woodBump: THREE.CanvasTexture;
+  ironBump: THREE.CanvasTexture;
+  // Biome deluxe props & sprites
+  vineCurtain: THREE.CanvasTexture;
+  runeMonolith: THREE.CanvasTexture;
+  mapleLeaf: THREE.CanvasTexture;
+  sakuraPetal: THREE.CanvasTexture;
+  foamMist: THREE.CanvasTexture;
+  confettiPiece: THREE.CanvasTexture;
   // Crate faces
   crateWood: THREE.CanvasTexture;
   crateBounce: THREE.CanvasTexture;
@@ -221,68 +229,103 @@ function buildRockAmber(): THREE.CanvasTexture {
   const rand = mulberry32(115);
 
   const bg = ctx.createLinearGradient(0, 0, 0, 512);
-  bg.addColorStop(0, '#5a3c2b');
-  bg.addColorStop(0.5, '#4c3224');
-  bg.addColorStop(1, '#36231a');
+  bg.addColorStop(0, '#62412e');
+  bg.addColorStop(0.45, '#4c3224');
+  bg.addColorStop(1, '#2f1e16');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Layered sedimentary cliff strata
-  for (let y = 0; y < 512; y += 36 + rand() * 34) {
-    const h = 24 + rand() * 38;
-    const warm = (rand() - 0.5) * 26;
-    ctx.fillStyle = `rgba(${96 + warm}, ${64 + warm * 0.7}, ${44 + warm * 0.5}, 0.58)`;
+  // Layered sedimentary cliff strata with sunlit top bevels & AO under-shadows
+  for (let y = 0; y < 512; y += 34 + rand() * 32) {
+    const h = 24 + rand() * 36;
+    const warm = (rand() - 0.5) * 28;
+    const sg = ctx.createLinearGradient(0, y, 0, y + h);
+    sg.addColorStop(0, `rgba(${122 + warm}, ${80 + warm * 0.7}, ${54 + warm * 0.45}, 0.72)`);
+    sg.addColorStop(0.55, `rgba(${90 + warm}, ${60 + warm * 0.65}, ${42 + warm * 0.45}, 0.62)`);
+    sg.addColorStop(1, `rgba(${42 + warm * 0.4}, ${26 + warm * 0.3}, ${18 + warm * 0.2}, 0.68)`);
+    ctx.fillStyle = sg;
     ctx.beginPath();
     ctx.moveTo(0, y);
     for (let x = 0; x <= 512; x += 32) {
-      ctx.lineTo(x, y + Math.sin(x * 0.02 + y * 0.1) * 9);
+      ctx.lineTo(x, y + Math.sin(x * (Math.PI * 2 / 512) * 2 + y * 0.08) * 9);
     }
     for (let x = 512; x >= 0; x -= 32) {
-      ctx.lineTo(x, y + h + Math.cos(x * 0.018 + y * 0.08) * 10);
+      ctx.lineTo(x, y + h + Math.cos(x * (Math.PI * 2 / 512) * 2 + y * 0.07) * 10);
     }
     ctx.closePath();
     ctx.fill();
 
-    // Warm rim edge on top of stratum
-    ctx.strokeStyle = 'rgba(204,148,96,0.18)';
+    // Warm sunlit bevel rim edge on top of stratum
+    ctx.strokeStyle = 'rgba(232,172,110,0.28)';
     ctx.lineWidth = 3;
     ctx.beginPath();
     for (let x = 0; x <= 512; x += 32) {
-      const py = y + Math.sin(x * 0.02 + y * 0.1) * 9;
+      const py = y + Math.sin(x * (Math.PI * 2 / 512) * 2 + y * 0.08) * 9;
+      if (x === 0) ctx.moveTo(x, py);
+      else ctx.lineTo(x, py);
+    }
+    ctx.stroke();
+
+    // Deep ambient-occlusion overhang shadow beneath stratum
+    ctx.strokeStyle = 'rgba(18,10,6,0.45)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    for (let x = 0; x <= 512; x += 32) {
+      const py = y + h + Math.cos(x * (Math.PI * 2 / 512) * 2 + y * 0.07) * 10;
       if (x === 0) ctx.moveTo(x, py);
       else ctx.lineTo(x, py);
     }
     ctx.stroke();
   }
 
-  // Angular rock facets & pebbles
-  for (let i = 0; i < 65; i++) {
+  // Angular rock facets, warm lichen dabs & mineral speckles
+  for (let i = 0; i < 82; i++) {
     const x = rand() * 512;
     const y = rand() * 512;
     const w = 18 + rand() * 48;
     const h = 10 + rand() * 24;
-    ctx.fillStyle = rand() > 0.45 ? 'rgba(30,18,12,0.28)' : 'rgba(182,130,86,0.16)';
+    const pick = rand();
+    ctx.fillStyle =
+      pick > 0.65
+        ? 'rgba(198,144,92,0.22)'
+        : pick > 0.25
+          ? 'rgba(24,14,10,0.30)'
+          : 'rgba(112,146,68,0.18)';
     roundRect(ctx, x - w * 0.5, y - h * 0.5, w, h, 6);
     ctx.fill();
   }
 
-  // Subtle roots/vines dripping from upper edge
-  for (let i = 0; i < 12; i++) {
+  // Lush mossy overhanging lip along the top edge for organic ground-to-cliff transition
+  for (let x = 0; x <= 512; x += 18) {
+    const drop = 16 + Math.sin(x * 0.09) * 10 + rand() * 22;
+    const mg = ctx.createLinearGradient(0, 0, 0, drop + 12);
+    mg.addColorStop(0, 'rgba(98,148,54,0.92)');
+    mg.addColorStop(0.6, 'rgba(68,108,42,0.75)');
+    mg.addColorStop(1, 'rgba(46,72,28,0)');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.ellipse(x, drop * 0.45, 16 + rand() * 10, drop * 0.68, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Hanging roots/vines dripping from upper edge
+  for (let i = 0; i < 16; i++) {
     const x = rand() * 512;
-    ctx.strokeStyle = rand() > 0.4 ? 'rgba(72,96,42,0.6)' : 'rgba(104,70,40,0.45)';
-    ctx.lineWidth = 4 + rand() * 5;
+    const len = 70 + rand() * 125;
+    ctx.strokeStyle = rand() > 0.4 ? 'rgba(68,104,40,0.7)' : 'rgba(96,62,34,0.55)';
+    ctx.lineWidth = 3.5 + rand() * 4.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(x, 0);
-    ctx.quadraticCurveTo(x + (rand() - 0.5) * 30, 42 + rand() * 50, x + (rand() - 0.5) * 20, 75 + rand() * 110);
+    ctx.quadraticCurveTo(x + (rand() - 0.5) * 32, len * 0.45, x + (rand() - 0.5) * 24, len);
     ctx.stroke();
   }
 
-  // Vertical crevice lines
-  for (let i = 0; i < 18; i++) {
+  // Vertical crevice cracks with subtle shadow edges
+  for (let i = 0; i < 20; i++) {
     let cx = rand() * 512;
     let cy = rand() * 380;
-    ctx.strokeStyle = 'rgba(22,12,8,0.45)';
+    ctx.strokeStyle = 'rgba(18,9,6,0.52)';
     ctx.lineWidth = 2 + rand() * 2.5;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
@@ -300,18 +343,45 @@ function buildRockAmber(): THREE.CanvasTexture {
 function buildAmberFoliage(): THREE.CanvasTexture {
   const [c, ctx] = createCanvas(256);
   const rand = mulberry32(142);
-  ctx.fillStyle = '#c44d21';
+  ctx.fillStyle = '#8e2d14';
   ctx.fillRect(0, 0, 256, 256);
 
-  const palette = ['#e86826', '#f29f29', '#cc3624', '#f7be3e', '#a62c1e'];
-  for (let i = 0; i < 220; i++) {
+  // Dark interior occlusion pockets for lush layered canopy depth
+  for (let i = 0; i < 42; i++) {
+    ctx.fillStyle = 'rgba(58,16,8,0.42)';
+    ctx.beginPath();
+    ctx.arc(rand() * 256, rand() * 256, 14 + rand() * 18, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const palette = ['#e86826', '#f29f29', '#cc3624', '#ffd04d', '#b5281e', '#ff8234'];
+  for (let i = 0; i < 240; i++) {
     const x = rand() * 256;
     const y = rand() * 256;
-    const r = 8 + rand() * 16;
-    ctx.fillStyle = palette[Math.floor(rand() * palette.length)];
+    const r = 7 + rand() * 13;
+    const col = palette[Math.floor(rand() * palette.length)];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rand() * Math.PI * 2);
+    ctx.fillStyle = col;
+    // Scalloped 3-lobe autumn maple leaf cluster
     ctx.beginPath();
-    ctx.ellipse(x, y, r, r * 0.72, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.moveTo(0, -r * 1.15);
+    ctx.quadraticCurveTo(r * 0.45, -r * 0.35, r, -r * 0.25);
+    ctx.quadraticCurveTo(r * 0.45, r * 0.25, r * 0.5, r * 0.72);
+    ctx.quadraticCurveTo(0, r * 0.42, -r * 0.5, r * 0.72);
+    ctx.quadraticCurveTo(-r * 0.45, r * 0.25, -r, -r * 0.25);
+    ctx.quadraticCurveTo(-r * 0.45, -r * 0.35, 0, -r * 1.15);
+    ctx.closePath();
     ctx.fill();
+    // Sunlit tip accent on top-layer leaves
+    if (i > 165) {
+      ctx.fillStyle = 'rgba(255,244,185,0.22)';
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.4, r * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
   return finalizeTexture(c, true);
 }
@@ -389,8 +459,8 @@ function buildGrassSurface(amber: boolean): THREE.CanvasTexture {
 function buildStoneMasonry(): THREE.CanvasTexture {
   const [c, ctx] = createCanvas(512);
   const rand = mulberry32(303);
-  // Dark damp mossy mortar
-  ctx.fillStyle = '#2d3a3c';
+  // Deep damp mossy mortar with strong ambient occlusion
+  ctx.fillStyle = '#1f2b2e';
   ctx.fillRect(0, 0, 512, 512);
 
   const rows = 4;
@@ -400,45 +470,100 @@ function buildStoneMasonry(): THREE.CanvasTexture {
     const cw = 512 / cols;
     const offset = r % 2 === 0 ? 0 : cw * 0.5;
     for (let col = -1; col <= cols; col++) {
-      const x = col * cw + offset + 6;
-      const y = r * rh + 6;
-      const w = cw - 12;
-      const h = rh - 12;
+      const x = col * cw + offset + 7;
+      const y = r * rh + 7;
+      const w = cw - 14;
+      const h = rh - 14;
 
-      const shade = 92 + (rand() - 0.5) * 24;
+      // Strong recessed mortar AO halo around each block
+      ctx.fillStyle = 'rgba(10,16,20,0.65)';
+      roundRect(ctx, x - 4, y - 4, w + 8, h + 8, 16);
+      ctx.fill();
+
+      const shade = 92 + (rand() - 0.5) * 26;
       const sg = ctx.createLinearGradient(x, y, x, y + h);
-      sg.addColorStop(0, `rgb(${shade + 12}, ${shade + 24}, ${shade + 28})`);
-      sg.addColorStop(0.5, `rgb(${shade}, ${shade + 12}, ${shade + 16})`);
-      sg.addColorStop(1, `rgb(${shade - 18}, ${shade - 8}, ${shade - 4})`);
+      sg.addColorStop(0, `rgb(${shade + 22}, ${shade + 34}, ${shade + 38})`);
+      sg.addColorStop(0.45, `rgb(${shade + 2}, ${shade + 14}, ${shade + 18})`);
+      sg.addColorStop(1, `rgb(${shade - 24}, ${shade - 12}, ${shade - 8})`);
       ctx.fillStyle = sg;
       roundRect(ctx, x, y, w, h, 14);
       ctx.fill();
 
-      // Carved inner temple relief line
-      ctx.strokeStyle = 'rgba(195,235,230,0.16)';
-      ctx.lineWidth = 3;
-      roundRect(ctx, x + 16, y + 16, w - 32, h - 32, 6);
+      // Chiseled outer bevel highlights (top/left lit, bottom/right shaded)
+      ctx.strokeStyle = 'rgba(225,252,250,0.34)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x + 12, y + h - 14);
+      ctx.lineTo(x + 12, y + 12);
+      ctx.lineTo(x + w - 14, y + 12);
       ctx.stroke();
 
-      // Wet highlight sheen & bottom ambient occlusion
-      ctx.fillStyle = 'rgba(215,248,248,0.18)';
-      ctx.fillRect(x + 12, y + 4, w - 24, 7);
-      ctx.fillStyle = 'rgba(18,28,32,0.42)';
-      ctx.fillRect(x + 12, y + h - 10, w - 24, 8);
+      ctx.strokeStyle = 'rgba(14,24,28,0.48)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(x + w - 6, y + 16);
+      ctx.lineTo(x + w - 6, y + h - 8);
+      ctx.lineTo(x + 14, y + h - 8);
+      ctx.stroke();
 
-      // Jade moss creeping into corners
-      if (rand() > 0.3) {
-        ctx.fillStyle = 'rgba(54,132,92,0.45)';
+      // Carved inner temple relief double-frame
+      ctx.strokeStyle = 'rgba(190,242,235,0.22)';
+      ctx.lineWidth = 3;
+      roundRect(ctx, x + 20, y + 20, w - 40, h - 40, 6);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(18,32,36,0.34)';
+      ctx.lineWidth = 2;
+      roundRect(ctx, x + 23, y + 23, w - 46, h - 46, 5);
+      ctx.stroke();
+
+      // Subtle glowing turquoise carved hairline accent on occasional stones
+      if (rand() > 0.62) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(80,245,235,0.36)';
+        ctx.shadowColor = '#3af2e5';
+        ctx.shadowBlur = 8;
+        ctx.lineWidth = 2.5;
+        const cx = x + w * 0.5;
+        const cy = y + h * 0.5;
         ctx.beginPath();
-        ctx.ellipse(x + rand() * w, y + 4, 24 + rand() * 34, 9 + rand() * 8, 0, 0, Math.PI * 2);
+        ctx.moveTo(cx - 26, cy);
+        ctx.lineTo(cx, cy - 14);
+        ctx.lineTo(cx + 26, cy);
+        ctx.lineTo(cx, cy + 14);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Lush emerald moss creeping across top lip & mortar corners
+      if (rand() > 0.22) {
+        const mx = x + rand() * (w - 30) + 15;
+        const mg = ctx.createLinearGradient(0, y - 4, 0, y + 22);
+        mg.addColorStop(0, 'rgba(64,168,108,0.72)');
+        mg.addColorStop(1, 'rgba(34,98,64,0)');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.ellipse(mx, y + 4, 24 + rand() * 36, 12 + rand() * 9, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Stone grain speckles
-      for (let s = 0; s < 28; s++) {
-        ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(15,22,26,0.18)';
+      // Fine chiseled hairline crack
+      if (rand() > 0.48) {
+        ctx.strokeStyle = 'rgba(16,24,28,0.46)';
+        ctx.lineWidth = 2;
+        const cx = x + 36 + rand() * (w - 72);
         ctx.beginPath();
-        ctx.arc(x + 10 + rand() * (w - 20), y + 10 + rand() * (h - 20), 1.5 + rand() * 3.5, 0, Math.PI * 2);
+        ctx.moveTo(cx, y + 8);
+        ctx.lineTo(cx + (rand() - 0.5) * 20, y + h * 0.45);
+        ctx.lineTo(cx + (rand() - 0.5) * 24, y + h * 0.8);
+        ctx.stroke();
+      }
+
+      // Stone grain speckles
+      for (let s = 0; s < 32; s++) {
+        ctx.fillStyle = rand() > 0.45 ? 'rgba(255,255,255,0.09)' : 'rgba(12,20,24,0.22)';
+        ctx.beginPath();
+        ctx.arc(x + 10 + rand() * (w - 20), y + 10 + rand() * (h - 20), 1.4 + rand() * 3.2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -489,15 +614,16 @@ function buildTwilightRunes(): THREE.CanvasTexture {
   const [c, ctx] = createCanvas(512);
   const rand = mulberry32(404);
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#2e224d');
-  grad.addColorStop(1, '#18122f');
+  grad.addColorStop(0, '#322254');
+  grad.addColorStop(0.5, '#241840');
+  grad.addColorStop(1, '#140e28');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Carved stone shrine grid
-  ctx.strokeStyle = 'rgba(128,96,204,0.28)';
-  ctx.lineWidth = 5;
+  // Carved stone shrine grid with recessed AO & subtle rim bevels
   for (let i = 0; i <= 512; i += 128) {
+    ctx.strokeStyle = 'rgba(10,6,22,0.72)';
+    ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.moveTo(i, 0);
     ctx.lineTo(i, 512);
@@ -506,13 +632,47 @@ function buildTwilightRunes(): THREE.CanvasTexture {
     ctx.moveTo(0, i);
     ctx.lineTo(512, i);
     ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(170,122,248,0.28)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(i + 4, 0);
+    ctx.lineTo(i + 4, 512);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i + 4);
+    ctx.lineTo(512, i + 4);
+    ctx.stroke();
   }
 
+  // Luminous side pilaster glyphs
+  ctx.save();
+  ctx.strokeStyle = 'rgba(90,242,255,0.62)';
+  ctx.shadowColor = '#53f3ff';
+  ctx.shadowBlur = 10;
+  ctx.lineWidth = 3.5;
+  for (const gx of [42, 470]) {
+    for (let gy = 54; gy <= 454; gy += 80) {
+      ctx.beginPath();
+      ctx.moveTo(gx - 12, gy);
+      ctx.lineTo(gx, gy - 16);
+      ctx.lineTo(gx + 12, gy);
+      ctx.lineTo(gx, gy + 16);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - 26);
+      ctx.lineTo(gx, gy + 26);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
   // Mystic dust speckles
-  for (let i = 0; i < 80; i++) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(220,145,255,0.22)' : 'rgba(98,242,255,0.2)';
+  for (let i = 0; i < 95; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(220,145,255,0.26)' : 'rgba(98,242,255,0.24)';
     ctx.beginPath();
-    ctx.arc(rand() * 512, rand() * 512, 1.5 + rand() * 2.5, 0, Math.PI * 2);
+    ctx.arc(rand() * 512, rand() * 512, 1.4 + rand() * 2.6, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -531,6 +691,16 @@ function buildTwilightRunes(): THREE.CanvasTexture {
   ctx.closePath();
   ctx.stroke();
 
+  ctx.strokeStyle = 'rgba(255,190,248,0.45)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, -132);
+  ctx.lineTo(132, 0);
+  ctx.lineTo(0, 132);
+  ctx.lineTo(-132, 0);
+  ctx.closePath();
+  ctx.stroke();
+
   ctx.strokeStyle = '#53f3ff';
   ctx.shadowColor = '#53f3ff';
   ctx.lineWidth = 6;
@@ -539,8 +709,8 @@ function buildTwilightRunes(): THREE.CanvasTexture {
   ctx.stroke();
 
   // Five-petal glowing sakura spirit core
-  ctx.shadowBlur = 12;
-  ctx.fillStyle = 'rgba(255,210,248,0.88)';
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = 'rgba(255,210,248,0.92)';
   for (let a = 0; a < 5; a++) {
     ctx.save();
     ctx.rotate((a * Math.PI * 2) / 5);
@@ -551,6 +721,10 @@ function buildTwilightRunes(): THREE.CanvasTexture {
     ctx.fill();
     ctx.restore();
   }
+  ctx.fillStyle = '#fff9d6';
+  ctx.beginPath();
+  ctx.arc(0, 0, 10, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 
   return finalizeTexture(c, true);
@@ -559,53 +733,76 @@ function buildTwilightRunes(): THREE.CanvasTexture {
 function buildIronRivets(): THREE.CanvasTexture {
   const [c, ctx] = createCanvas(512);
   const grad = ctx.createLinearGradient(0, 0, 512, 512);
-  grad.addColorStop(0, '#3a3940');
-  grad.addColorStop(0.5, '#2b2a30');
-  grad.addColorStop(1, '#1e1c22');
+  grad.addColorStop(0, '#44424c');
+  grad.addColorStop(0.5, '#2f2d36');
+  grad.addColorStop(1, '#1d1b22');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle brushed scratches
+  // Subtle brushed metal scratches & heat-scorch patina
   const rand = mulberry32(490);
-  for (let i = 0; i < 120; i++) {
-    ctx.strokeStyle = rand() > 0.5 ? 'rgba(255,215,175,0.06)' : 'rgba(0,0,0,0.22)';
-    ctx.lineWidth = 1.5;
+  for (let i = 0; i < 160; i++) {
+    ctx.strokeStyle = rand() > 0.45 ? 'rgba(255,218,178,0.08)' : 'rgba(0,0,0,0.26)';
+    ctx.lineWidth = 1.2 + rand() * 1.4;
     const y = rand() * 512;
     ctx.beginPath();
-    ctx.moveTo(rand() * 120, y);
-    ctx.lineTo(380 + rand() * 132, y + (rand() - 0.5) * 8);
+    ctx.moveTo(rand() * 100, y);
+    ctx.lineTo(390 + rand() * 122, y + (rand() - 0.5) * 9);
     ctx.stroke();
   }
 
-  // Heavy plate frame
-  ctx.strokeStyle = '#151318';
-  ctx.lineWidth = 12;
-  ctx.strokeRect(6, 6, 500, 500);
-  ctx.strokeStyle = 'rgba(255,168,96,0.18)';
+  // Warm orange forge reflection along lower edge of each plate quadrant
+  for (const py of [246, 504]) {
+    const fg = ctx.createLinearGradient(0, py - 48, 0, py);
+    fg.addColorStop(0, 'rgba(255,104,24,0)');
+    fg.addColorStop(1, 'rgba(255,112,32,0.16)');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, py - 48, 512, 48);
+  }
+
+  // Heavy beveled plate frame
+  ctx.strokeStyle = '#121016';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, 498, 498);
+  ctx.strokeStyle = 'rgba(255,186,120,0.26)';
   ctx.lineWidth = 4;
-  ctx.strokeRect(16, 16, 480, 480);
+  ctx.strokeRect(18, 18, 476, 476);
 
-  // Warm-lit center seam
-  ctx.fillStyle = '#17151a';
-  ctx.fillRect(0, 250, 512, 12);
-  ctx.fillRect(250, 0, 12, 512);
+  // Recessed cross seams with specular bevel lip
+  ctx.fillStyle = '#121016';
+  ctx.fillRect(0, 248, 512, 16);
+  ctx.fillRect(248, 0, 16, 512);
+  ctx.fillStyle = 'rgba(235,230,245,0.2)';
+  ctx.fillRect(0, 264, 512, 3);
+  ctx.fillRect(264, 0, 3, 512);
 
-  // Rivets along seams
+  // Dome rivets along outer & center seams with rust rings + crisp highlights
+  const drawRivet = (rx: number, ry: number) => {
+    ctx.fillStyle = 'rgba(130,52,24,0.34)';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#121016';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    const rg = ctx.createRadialGradient(rx - 2.5, ry - 2.5, 1, rx, ry, 8);
+    rg.addColorStop(0, '#c8c4d0');
+    rg.addColorStop(0.55, '#686470');
+    rg.addColorStop(1, '#26232a');
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(rx, ry, 7.2, 0, Math.PI * 2);
+    ctx.fill();
+  };
   for (let i = 36; i <= 476; i += 64) {
-    for (const [rx, ry] of [
-      [i, 32],
-      [i, 480],
-      [32, i],
-      [480, i],
-    ]) {
-      ctx.fillStyle = '#141216';
-      ctx.beginPath();
-      ctx.arc(rx, ry, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#6e6a73';
-      ctx.beginPath();
-      ctx.arc(rx - 2, ry - 2, 4, 0, Math.PI * 2);
-      ctx.fill();
+    drawRivet(i, 32);
+    drawRivet(i, 480);
+    drawRivet(32, i);
+    drawRivet(480, i);
+    if (Math.abs(i - 256) > 36) {
+      drawRivet(i, 232);
+      drawRivet(i, 280);
     }
   }
   return finalizeTexture(c, true);
@@ -667,58 +864,85 @@ function buildObsidianMagma(): THREE.CanvasTexture {
 
 function buildCelestialGold(): THREE.CanvasTexture {
   const [c, ctx] = createCanvas(512);
+  const rand = mulberry32(601);
   const grad = ctx.createLinearGradient(0, 0, 512, 512);
-  grad.addColorStop(0, '#f4f0ff');
-  grad.addColorStop(0.5, '#dcd6fa');
-  grad.addColorStop(1, '#c3c0f0');
+  grad.addColorStop(0, '#faf6ff');
+  grad.addColorStop(0.5, '#e2dcfb');
+  grad.addColorStop(1, '#c8c4f2');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle translucent marble veins
-  ctx.strokeStyle = 'rgba(130,126,204,0.22)';
-  ctx.lineWidth = 5;
-  for (let i = 0; i < 8; i++) {
+  // Polished ivory-pearl marble veins
+  for (let i = 0; i < 12; i++) {
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(205,176,104,0.22)' : 'rgba(130,126,204,0.2)';
+    ctx.lineWidth = 2 + (i % 3) * 2.2;
     ctx.beginPath();
-    ctx.moveTo(0, i * 68);
-    ctx.bezierCurveTo(170, i * 68 + 42, 340, i * 68 - 38, 512, i * 68 + 20);
+    ctx.moveTo(0, i * 44);
+    ctx.bezierCurveTo(170, i * 44 + 42, 340, i * 44 - 38, 512, i * 44 + 20);
     ctx.stroke();
   }
 
-  // Crisp brushed gold filigree frame
-  ctx.strokeStyle = '#c9932e';
-  ctx.lineWidth = 22;
-  ctx.strokeRect(11, 11, 490, 490);
-  ctx.strokeStyle = '#ffe999';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(28, 28, 456, 456);
-  ctx.strokeStyle = 'rgba(201,147,46,0.55)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(50, 50, 412, 412);
+  // Subtle gold dust sheen speckles
+  for (let i = 0; i < 65; i++) {
+    ctx.fillStyle = 'rgba(255,232,148,0.28)';
+    ctx.beginPath();
+    ctx.arc(rand() * 512, rand() * 512, 1 + rand() * 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  // Corner star medallions
+  // Crisp beveled antique gold filigree frame
+  ctx.strokeStyle = '#9f6e1c';
+  ctx.lineWidth = 26;
+  ctx.strokeRect(13, 13, 486, 486);
+  ctx.strokeStyle = '#d9a43b';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(14, 14, 484, 484);
+  ctx.strokeStyle = '#fff0a8';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(26, 26, 460, 460);
+  ctx.strokeStyle = 'rgba(182,130,34,0.62)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(48, 48, 416, 416);
+
+  // Corner star medallions with diamond frames
   for (const [cx, cy] of [
     [48, 48],
     [464, 48],
     [48, 464],
     [464, 464],
   ]) {
-    drawFourPointStar(ctx, cx, cy, 22, 7, '#f5c542');
+    ctx.fillStyle = '#9f6e1c';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+    ctx.fill();
+    drawFourPointStar(ctx, cx, cy, 21, 7, '#ffe685');
   }
 
-  // Center celestial compass
+  // Center celestial astrolabe compass with radial degree ticks
   ctx.save();
   ctx.translate(256, 256);
-  ctx.strokeStyle = 'rgba(201,147,46,0.68)';
+  ctx.strokeStyle = 'rgba(195,140,38,0.72)';
   ctx.lineWidth = 7;
   ctx.beginPath();
-  ctx.arc(0, 0, 108, 0, Math.PI * 2);
+  ctx.arc(0, 0, 114, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,232,140,0.65)';
+  ctx.strokeStyle = 'rgba(255,238,158,0.72)';
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(0, 0, 88, 0, Math.PI * 2);
+  ctx.arc(0, 0, 90, 0, Math.PI * 2);
   ctx.stroke();
-  drawFourPointStar(ctx, 0, 0, 78, 18, 'rgba(245,197,66,0.58)');
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const len = i % 3 === 0 ? 16 : 9;
+    ctx.strokeStyle = 'rgba(205,150,42,0.62)';
+    ctx.lineWidth = i % 3 === 0 ? 3.5 : 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * (96), Math.sin(a) * (96));
+    ctx.lineTo(Math.cos(a) * (96 + len), Math.sin(a) * (96 + len));
+    ctx.stroke();
+  }
+  drawFourPointStar(ctx, 0, 0, 82, 18, 'rgba(245,197,66,0.68)');
+  drawFourPointStar(ctx, 0, 0, 44, 12, 'rgba(255,246,196,0.75)');
   ctx.restore();
 
   return finalizeTexture(c, true);
@@ -1002,6 +1226,212 @@ function buildWoodBump(): THREE.CanvasTexture {
     }
   }
   return finalizeTexture(c, true, false);
+}
+
+function buildIronBump(): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(256);
+  ctx.fillStyle = '#8c8c8c';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#181818';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 248, 248);
+  ctx.fillStyle = '#181818';
+  ctx.fillRect(0, 124, 256, 8);
+  ctx.fillRect(124, 0, 8, 256);
+  for (let i = 18; i <= 238; i += 32) {
+    for (const [rx, ry] of [
+      [i, 16],
+      [i, 240],
+      [16, i],
+      [240, i],
+    ]) {
+      const rg = ctx.createRadialGradient(rx - 1, ry - 1, 1, rx, ry, 6);
+      rg.addColorStop(0, '#f5f5f5');
+      rg.addColorStop(1, '#262626');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  return finalizeTexture(c, true, false);
+}
+
+// ---------- Biome Deluxe Props & Sprites ----------
+
+/** Lush hanging emerald ivy/vine curtain for W2 stone aqueduct arches */
+function buildVineCurtain(): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(256);
+  ctx.clearRect(0, 0, 256, 256);
+  const rand = mulberry32(920);
+  const strands = 9;
+  for (let s = 0; s < strands; s++) {
+    const sx = (s + 0.5) * (256 / strands) + (rand() - 0.5) * 12;
+    const maxLen = 115 + rand() * 130;
+    ctx.strokeStyle = '#1f5e3e';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(sx, 0);
+    for (let y = 16; y <= maxLen; y += 22) {
+      ctx.lineTo(sx + Math.sin(y * 0.06 + s * 1.4) * 9, y);
+    }
+    ctx.stroke();
+
+    // Lush emerald heart-shaped leaves along each hanging vine
+    for (let y = 12; y < maxLen - 6; y += 16 + rand() * 10) {
+      const vx = sx + Math.sin(y * 0.06 + s * 1.4) * 9;
+      const side = rand() > 0.5 ? 1 : -1;
+      const lr = 7 + rand() * 7;
+      ctx.save();
+      ctx.translate(vx + side * 6, y);
+      ctx.rotate(side * (0.45 + rand() * 0.45));
+      ctx.fillStyle = rand() > 0.35 ? '#2f9e66' : '#58d68d';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, lr * 1.25, lr * 0.65, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Tiny glowing aqua spirit blossom at tip of select vines
+    if (rand() > 0.58) {
+      const tx = sx + Math.sin(maxLen * 0.06 + s * 1.4) * 9;
+      ctx.fillStyle = '#a8fff6';
+      ctx.beginPath();
+      ctx.arc(tx, maxLen, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  return finalizeTexture(c, false);
+}
+
+/** Glowing carved turquoise glyphs on mossy temple monoliths (W2) */
+function buildRuneMonolith(): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(256);
+  const bg = ctx.createLinearGradient(0, 0, 0, 256);
+  bg.addColorStop(0, '#3a575b');
+  bg.addColorStop(0.5, '#2b4348');
+  bg.addColorStop(1, '#1d2f34');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = 'rgba(20,34,38,0.65)';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 236, 236);
+
+  ctx.save();
+  ctx.strokeStyle = '#58fff4';
+  ctx.shadowColor = '#28f0e4';
+  ctx.shadowBlur = 16;
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Top wave diamond rune
+  ctx.beginPath();
+  ctx.moveTo(128, 36);
+  ctx.lineTo(166, 68);
+  ctx.lineTo(128, 100);
+  ctx.lineTo(90, 68);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Center pillar rune
+  ctx.beginPath();
+  ctx.moveTo(128, 114);
+  ctx.lineTo(128, 224);
+  ctx.moveTo(84, 146);
+  ctx.lineTo(128, 126);
+  ctx.lineTo(172, 146);
+  ctx.moveTo(96, 188);
+  ctx.lineTo(160, 188);
+  ctx.stroke();
+  ctx.restore();
+
+  return finalizeTexture(c, false);
+}
+
+/** Crisp painted autumn maple leaf sprite for W1 ambient breeze */
+function buildMapleLeaf(): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(64);
+  ctx.clearRect(0, 0, 64, 64);
+  ctx.save();
+  ctx.translate(32, 34);
+  const g = ctx.createLinearGradient(0, -24, 0, 20);
+  g.addColorStop(0, '#fff2b2');
+  g.addColorStop(0.5, '#ffaa4a');
+  g.addColorStop(1, '#f05528');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(0, -26);
+  ctx.lineTo(7, -10);
+  ctx.lineTo(24, -12);
+  ctx.lineTo(13, 0);
+  ctx.lineTo(20, 12);
+  ctx.lineTo(4, 10);
+  ctx.lineTo(2, 22);
+  ctx.lineTo(-2, 22);
+  ctx.lineTo(-4, 10);
+  ctx.lineTo(-20, 12);
+  ctx.lineTo(-13, 0);
+  ctx.lineTo(-24, -12);
+  ctx.lineTo(-7, -10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  return finalizeTexture(c, false);
+}
+
+/** Delicate notched pink sakura petal sprite for W3 twilight breeze */
+function buildSakuraPetal(): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(64);
+  ctx.clearRect(0, 0, 64, 64);
+  ctx.save();
+  ctx.translate(32, 34);
+  const g = ctx.createRadialGradient(0, 4, 2, 0, -4, 26);
+  g.addColorStop(0, '#fff4fa');
+  g.addColorStop(0.6, '#ffc2e8');
+  g.addColorStop(1, '#ff7bc4');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(0, 22);
+  ctx.bezierCurveTo(22, 12, 24, -16, 8, -22);
+  ctx.lineTo(0, -14);
+  ctx.lineTo(-8, -22);
+  ctx.bezierCurveTo(-24, -16, -22, 12, 0, 22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  return finalizeTexture(c, false);
+}
+
+/** Frothy churning waterfall foam puff for W2 cascade bases */
+function buildFoamMist(): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(128);
+  ctx.clearRect(0, 0, 128, 128);
+  const rand = mulberry32(931);
+  for (let i = 0; i < 16; i++) {
+    const x = 64 + (rand() - 0.5) * 44;
+    const y = 64 + (rand() - 0.5) * 28;
+    const r = 18 + rand() * 24;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0, 'rgba(255,255,255,0.88)');
+    g.addColorStop(0.55, 'rgba(210,252,255,0.42)');
+    g.addColorStop(1, 'rgba(200,250,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return finalizeTexture(c, false);
+}
+
+function buildConfettiPiece(): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(32);
+  ctx.clearRect(0, 0, 32, 32);
+  ctx.fillStyle = '#ffffff';
+  roundRect(ctx, 4, 8, 24, 16, 4);
+  ctx.fill();
+  return finalizeTexture(c, false);
 }
 
 // ---------- Crash-Style Chunky Crates ----------
@@ -1493,6 +1923,13 @@ export function getWorldTextures(): WorldTextureSet {
     rockBump: buildRockBump(),
     stoneBump: buildStoneBump(),
     woodBump: buildWoodBump(),
+    ironBump: buildIronBump(),
+    vineCurtain: buildVineCurtain(),
+    runeMonolith: buildRuneMonolith(),
+    mapleLeaf: buildMapleLeaf(),
+    sakuraPetal: buildSakuraPetal(),
+    foamMist: buildFoamMist(),
+    confettiPiece: buildConfettiPiece(),
     crateWood: buildCrateWood(),
     crateBounce: buildCrateBounce(),
     crateTnt: buildCrateTnt(),

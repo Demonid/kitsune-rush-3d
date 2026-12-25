@@ -29,6 +29,10 @@ export interface FoxGirlRig {
   spinVortex: THREE.Group;
   shieldAura: THREE.Mesh;
   shieldCharm: THREE.Group;
+  feverAuraGroup: THREE.Group;
+  feverCylinder: THREE.Mesh;
+  feverRingA: THREE.Mesh;
+  feverRingB: THREE.Mesh;
   shadowRing: THREE.Mesh;
 }
 
@@ -144,6 +148,7 @@ export class FoxGirlAnimator {
   private lastGrounded = true;
 
   private squashSpring: Spring1D = { value: 1, vel: 0 };
+  private skirtBounceSpring: Spring1D = { value: 0, vel: 0 };
   private hairPitchSpring: Spring1D = { value: 0, vel: 0 };
   private hairRollSpring: Spring1D = { value: 0, vel: 0 };
   private ahogeSpring: Spring1D = { value: 0, vel: 0 };
@@ -163,6 +168,8 @@ export class FoxGirlAnimator {
   private readonly pose: PoseTarget = defaultPose();
   private readonly target: PoseTarget = defaultPose();
   private vortexOpacity = 0;
+  private feverOpacity = 0;
+  private lastVelY = 0;
 
   public setExpressionOverride(expr: FaceExpression | null): void {
     this.expressionOverride = expr;
@@ -199,19 +206,31 @@ export class FoxGirlAnimator {
       if (anim === 'jump') {
         this.squashSpring.value = 1.24;
         this.squashSpring.vel = 2.4;
+        this.skirtBounceSpring.vel -= 3.6;
       } else if (anim === 'double_jump') {
         this.squashSpring.value = 1.26;
         this.squashSpring.vel = 2.8;
+        this.skirtBounceSpring.vel -= 4.2;
         this.rollAngle = 0;
       } else if (anim === 'land') {
         this.squashSpring.value = 0.72;
         this.squashSpring.vel = -1.8;
+        this.skirtBounceSpring.vel += 5.2;
       } else if (anim === 'ground_pound') {
         this.squashSpring.value = 1.28;
         this.squashSpring.vel = 2.0;
+        this.skirtBounceSpring.vel -= 2.4;
       } else if (anim === 'roll_dash') {
         this.rollAngle = 0;
         this.squashSpring.value = 0.86;
+      } else if (anim === 'air_dash') {
+        this.squashSpring.value = 1.30;
+        this.squashSpring.vel = 3.2;
+        this.skirtBounceSpring.vel += 2.6;
+      } else if (anim === 'skid') {
+        this.squashSpring.value = 0.80;
+        this.squashSpring.vel = -2.4;
+        this.skirtBounceSpring.vel += 3.8;
       } else if (anim === 'spin_attack') {
         this.spinAngle = 0;
       } else if (anim === 'hurt') {
@@ -220,6 +239,7 @@ export class FoxGirlAnimator {
       } else if (anim === 'victory') {
         this.squashSpring.value = 1.18;
         this.squashSpring.vel = 2.2;
+        this.skirtBounceSpring.vel += 2.4;
       }
       this.lastAnim = anim;
     }
@@ -228,6 +248,7 @@ export class FoxGirlAnimator {
       const impact = Math.min(1, Math.abs(state.vel.y) / 24);
       this.squashSpring.value = Math.min(this.squashSpring.value, 0.80 - impact * 0.16);
       this.squashSpring.vel = -2.0 - impact * 2.2;
+      this.skirtBounceSpring.vel += 3.2 + impact * 3.8;
     }
     this.lastGrounded = state.grounded;
 
@@ -392,6 +413,62 @@ export class FoxGirlAnimator {
         break;
       }
 
+      case 'air_dash': {
+        // Blazing horizontal aerodynamic fox-lunge!
+        t.hipY = 0.78;
+        t.hipRotX = 0.72;
+        t.spineRotX = 0.42;
+        t.headRotX = -0.84;
+        t.armLRotX = 1.06;
+        t.armLRotY = -0.12;
+        t.armLRotZ = 0.42;
+        t.forearmLRotX = -0.16;
+        t.armRRotX = 1.06;
+        t.armRRotY = 0.12;
+        t.armRRotZ = -0.42;
+        t.forearmRRotX = -0.16;
+        t.legLRotX = 0.34;
+        t.shinLRotX = 0.80;
+        t.legRRotX = 0.62;
+        t.shinRRotX = 0.26;
+        t.skirtScaleXZ = 1.18;
+        t.skirtScaleY = 0.94;
+        t.tailRootRotX = -0.02;
+        t.tailCurlX = 0.03;
+        t.tailSwayAmp = 0.07;
+        t.tailSwayFreq = 22.0;
+        t.earTiltX = -0.62;
+        t.earTiltZ = 0.22;
+        break;
+      }
+
+      case 'skid': {
+        // Heels dug in, torso leaned back, arms wide for balance, ears perked!
+        t.hipY = 0.70;
+        t.hipRotX = -0.28;
+        t.spineRotX = -0.34;
+        t.headRotX = 0.30;
+        t.armLRotX = -0.42;
+        t.armLRotZ = 1.08;
+        t.forearmLRotX = -0.30;
+        t.armRRotX = 0.14;
+        t.armRRotZ = -1.02;
+        t.forearmRRotX = -0.38;
+        t.legLRotX = -0.82;
+        t.shinLRotX = 0.10;
+        t.legRRotX = 0.48;
+        t.shinRRotX = 0.98;
+        t.skirtScaleXZ = 1.24;
+        t.skirtScaleY = 0.88;
+        t.tailRootRotX = -0.46;
+        t.tailCurlX = 0.36;
+        t.tailSwayAmp = 0.22;
+        t.tailSwayFreq = 10.0;
+        t.earTiltX = 0.22;
+        t.earTiltZ = -0.12;
+        break;
+      }
+
       case 'jump': {
         t.hipY = 0.88;
         t.spineRotX = -0.08;
@@ -411,7 +488,8 @@ export class FoxGirlAnimator {
         t.tailRootRotX = -0.56;
         t.tailCurlX = 0.22;
         t.tailSwayAmp = 0.16;
-        t.earTiltX = -0.20;
+        t.earTiltX = 0.18; // perked upward on launch!
+        t.earTiltZ = -0.10;
         break;
       }
 
@@ -547,8 +625,8 @@ export class FoxGirlAnimator {
         t.skirtScaleXZ = 1.18;
         t.tailRootRotX = 0.84;
         t.tailCurlX = 0.3;
-        t.earTiltX = 0.34;
-        t.earTiltZ = 0.18;
+        t.earTiltX = -0.58; // ears pinned back tightly on dive slam!
+        t.earTiltZ = 0.24;
         break;
       }
 
@@ -625,8 +703,21 @@ export class FoxGirlAnimator {
       }
     }
 
+    // --- Dynamic ear-perk on upward jump & ear-pin on fast dive ---
+    if (!state.grounded && anim !== 'air_dash' && anim !== 'wall_slide' && anim !== 'hurt') {
+      if (state.vel.y > 2.5) {
+        const perk = Math.min(1, (state.vel.y - 2.5) / 11);
+        t.earTiltX += perk * 0.20;
+        t.earTiltZ -= perk * 0.10;
+      } else if (state.vel.y < -8.0 && anim !== 'ground_pound') {
+        const dive = Math.min(1, (-state.vel.y - 8.0) / 16);
+        t.earTiltX -= dive * 0.56;
+        t.earTiltZ += dive * 0.22;
+      }
+    }
+
     // --- Exponential smoothing ---
-    const crisp = anim === 'spin_attack' || anim === 'roll_dash' ? 24 : 15;
+    const crisp = anim === 'spin_attack' || anim === 'roll_dash' || anim === 'air_dash' ? 24 : anim === 'skid' ? 20 : 15;
     const p = this.pose;
     p.hipY = expBlend(p.hipY, t.hipY, crisp, dt);
     p.hipX = expBlend(p.hipX, t.hipX, crisp, dt);
@@ -671,8 +762,9 @@ export class FoxGirlAnimator {
       p.bodyRotY = expBlend(p.bodyRotY, 0, 16, dt);
       p.bodyOffsetY = expBlend(p.bodyOffsetY, t.bodyOffsetY, 18, dt);
     } else {
-      p.bodyRotX = expBlend(p.bodyRotX % (Math.PI * 2), 0, 16, dt);
-      p.bodyRotY = expBlend(p.bodyRotY % (Math.PI * 2), 0, 16, dt);
+      const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+      p.bodyRotX = expBlend(wrapPi(p.bodyRotX), 0, 16, dt);
+      p.bodyRotY = expBlend(wrapPi(p.bodyRotY), 0, 16, dt);
       p.bodyRotZ = expBlend(p.bodyRotZ, 0, 16, dt);
       p.bodyOffsetY = expBlend(p.bodyOffsetY, 0, 18, dt);
     }
@@ -688,6 +780,9 @@ export class FoxGirlAnimator {
     rig.hips.position.set(p.hipX, p.hipY, 0);
     rig.hips.rotation.set(p.hipRotX, p.hipRotY, p.hipRotZ);
     rig.spine.rotation.set(p.spineRotX, p.spineRotY, p.spineRotZ);
+    // Lively subtle ribcage breathing expansion
+    const breathAmp = anim === 'idle' ? 0.022 : 0.012;
+    rig.spine.scale.set(1 + breathe * breathAmp * 0.65, 1 + breathe * breathAmp, 1 + breathe * breathAmp * 0.9);
     rig.head.rotation.set(p.headRotX, p.headRotY, p.headRotZ);
 
     rig.armL.rotation.set(p.armLRotX, p.armLRotY, p.armLRotZ);
@@ -700,7 +795,19 @@ export class FoxGirlAnimator {
     rig.legR.rotation.set(p.legRRotX, 0, p.legRRotZ);
     rig.shinR.rotation.x = p.shinRRotX;
 
-    rig.skirtGroup.scale.set(p.skirtScaleXZ, p.skirtScaleY, p.skirtScaleXZ);
+    // Bouncy spring-driven pleated skirt flare reacting to jumps/falls/landings!
+    const accY = (state.vel.y - this.lastVelY) / dt;
+    this.lastVelY = state.vel.y;
+    const skirtTarget = state.grounded
+      ? 0
+      : Math.max(-0.18, Math.min(0.28, -state.vel.y * 0.015));
+    const skirtBounce = Math.max(-0.22, Math.min(0.34, stepSpring(this.skirtBounceSpring, skirtTarget, 145, 9.5, dt)));
+    const accelFlare = Math.max(-0.08, Math.min(0.08, -accY * 0.0012));
+    rig.skirtGroup.scale.set(
+      Math.max(0.84, p.skirtScaleXZ + skirtBounce * 0.85 + accelFlare),
+      Math.max(0.76, p.skirtScaleY - skirtBounce * 0.42),
+      Math.max(0.84, p.skirtScaleXZ + skirtBounce * 0.85 + accelFlare),
+    );
 
     // --- Secondary spring physics: silky hair & ahoge ---
     const velLagPitch = Math.max(-0.55, Math.min(0.65, state.vel.y * -0.024 + hSpeed * 0.04));
@@ -774,6 +881,9 @@ export class FoxGirlAnimator {
 
       if (anim === 'tail_glide') {
         seg.rotation.set(i === 0 ? 0.55 : 0.14, springYaw * 0.2, 0);
+      } else if (anim === 'air_dash') {
+        const dashFlutter = Math.sin(this.time * 28 - i * 1.1) * 0.04;
+        seg.rotation.set(0.02 + dashFlutter * 0.6, dashFlutter, 0);
       } else {
         seg.rotation.set(springPitch, springYaw, 0);
       }
@@ -815,13 +925,48 @@ export class FoxGirlAnimator {
       rig.shieldCharm.rotation.z = Math.sin(this.time * 4.2) * 0.18;
     }
 
+    // --- Warm Golden ¡Fiebre Kitsune! Shimmer Aura ---
+    const targetFever = state.feverTimer > 0 ? 1 : 0;
+    this.feverOpacity = expBlend(this.feverOpacity, targetFever, 10, dt);
+    rig.feverAuraGroup.visible = this.feverOpacity > 0.02;
+    if (rig.feverAuraGroup.visible) {
+      const pulse = 1 + Math.sin(this.time * 9.0) * 0.048;
+      rig.feverAuraGroup.scale.set(pulse, 1 + Math.sin(this.time * 6.5) * 0.03, pulse);
+      const cylMat = rig.feverCylinder.material as THREE.MeshBasicMaterial;
+      cylMat.opacity = this.feverOpacity * (0.48 + Math.sin(this.time * 12.0) * 0.12);
+      if (cylMat.map) {
+        cylMat.map.offset.y -= dt * 1.45;
+        cylMat.map.offset.x += dt * 0.22;
+      }
+      rig.feverCylinder.rotation.y += dt * 1.8;
+
+      const rMatA = rig.feverRingA.material as THREE.MeshBasicMaterial;
+      rMatA.opacity = this.feverOpacity * 0.78;
+      rig.feverRingA.rotation.z += dt * 3.4;
+      rig.feverRingA.rotation.x = Math.PI * 0.5 + Math.sin(this.time * 4.2) * 0.28;
+      rig.feverRingA.position.y = 0.76 + Math.sin(this.time * 5.2) * 0.14;
+
+      const rMatB = rig.feverRingB.material as THREE.MeshBasicMaterial;
+      rMatB.opacity = this.feverOpacity * 0.68;
+      rig.feverRingB.rotation.z -= dt * 2.8;
+      rig.feverRingB.rotation.x = Math.PI * 0.5 - Math.cos(this.time * 3.6) * 0.34;
+      rig.feverRingB.position.y = 1.12 + Math.cos(this.time * 4.8) * 0.14;
+    }
+
     // --- Auto-blink & facial expression selection ---
     let desiredExpr: FaceExpression = 'happy';
     if (this.expressionOverride) {
       desiredExpr = this.expressionOverride;
     } else if (anim === 'hurt') {
       desiredExpr = 'hurt';
-    } else if (anim === 'spin_attack' || anim === 'roll_dash' || anim === 'ground_pound' || anim === 'wall_slide') {
+    } else if (
+      anim === 'spin_attack' ||
+      anim === 'roll_dash' ||
+      anim === 'air_dash' ||
+      anim === 'skid' ||
+      anim === 'ground_pound' ||
+      anim === 'wall_slide'
+    ) {
       desiredExpr = 'determined';
     } else {
       if (this.blinkRemaining > 0) {

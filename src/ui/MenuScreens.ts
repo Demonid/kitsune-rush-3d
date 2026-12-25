@@ -1,4 +1,4 @@
-import type { BiomeId, LevelDefinition, SaveData } from '../types';
+import type { BiomeId, LevelDefinition, LevelRank, SaveData } from '../types';
 
 const MENU_STYLE_ID = 'kitsune-menu-styles';
 
@@ -12,6 +12,7 @@ export interface MenuCallbacks {
   onRestartLevel?: () => void;
   onBackToMap?: () => void;
   onVolumeChange?: (music: number, sfx: number, muted: boolean) => void;
+  onSettingsChange?: (bloom: boolean, screenShake: boolean) => void;
   onBackToTitle?: () => void;
   onUiSelect?: () => void;
 }
@@ -32,6 +33,8 @@ export interface LevelCompleteResult {
   deaths?: number;
   isFinalLevel?: boolean;
   hasNextLevel?: boolean;
+  rank?: LevelRank;
+  isNewBestRank?: boolean;
 }
 
 interface WorldTheme {
@@ -710,43 +713,64 @@ function ensureMenuStyles(): void {
 
     /* Preview Card */
     .kr-map-preview {
-      padding: 18px 20px;
+      padding: 13px 16px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 12px;
+      gap: 8px;
       overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 206, 162, 0.34) rgba(18, 12, 20, 0.28);
+    }
+    .kr-map-preview::-webkit-scrollbar,
+    .kr-modal-card::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .kr-map-preview::-webkit-scrollbar-track,
+    .kr-modal-card::-webkit-scrollbar-track {
+      background: rgba(18, 12, 20, 0.28);
+      border-radius: 999px;
+    }
+    .kr-map-preview::-webkit-scrollbar-thumb,
+    .kr-modal-card::-webkit-scrollbar-thumb {
+      background: rgba(255, 206, 162, 0.34);
+      border-radius: 999px;
+    }
+    .kr-map-preview::-webkit-scrollbar-thumb:hover,
+    .kr-modal-card::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 209, 102, 0.55);
     }
     .kr-preview-biome {
       display: inline-block;
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 950;
       letter-spacing: 0.9px;
       text-transform: uppercase;
-      padding: 4px 11px;
+      padding: 3px 10px;
       border-radius: 999px;
-      margin-bottom: 8px;
+      margin-bottom: 5px;
       color: #21120c;
     }
     .kr-preview-name {
       margin: 0;
-      font-size: 24px;
+      font-size: 21px;
       font-weight: 950;
-      line-height: 1.1;
+      line-height: 1.08;
       color: #fff6ed;
     }
     .kr-preview-sub {
-      margin: 5px 0 12px;
-      font-size: 13px;
+      margin: 3px 0 8px;
+      font-size: 12px;
       color: rgba(255, 232, 208, 0.82);
-      line-height: 1.38;
+      line-height: 1.3;
     }
     .kr-diff-wrap {
       background: rgba(0, 0, 0, 0.28);
       border: 1px solid rgba(255, 220, 186, 0.2);
-      border-radius: 12px;
-      padding: 8px 11px;
-      margin-bottom: 10px;
+      border-radius: 11px;
+      padding: 6px 10px;
+      margin-bottom: 7px;
     }
     .kr-diff-head {
       display: flex;
@@ -755,7 +779,7 @@ function ensureMenuStyles(): void {
       font-size: 11px;
       font-weight: 850;
       color: #ffe8cc;
-      margin-bottom: 6px;
+      margin-bottom: 4px;
     }
     .kr-diff-pips {
       display: grid;
@@ -763,7 +787,7 @@ function ensureMenuStyles(): void {
       gap: 4px;
     }
     .kr-diff-pip {
-      height: 8px;
+      height: 7px;
       border-radius: 4px;
       background: rgba(255, 255, 255, 0.12);
     }
@@ -773,13 +797,13 @@ function ensureMenuStyles(): void {
     .kr-preview-meta {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 10px;
+      gap: 5px;
+      margin-bottom: 7px;
     }
     .kr-chip {
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 850;
-      padding: 3px 10px;
+      padding: 2.5px 9px;
       border-radius: 999px;
       background: rgba(255, 240, 224, 0.12);
       border: 1px solid rgba(255, 220, 186, 0.28);
@@ -788,14 +812,14 @@ function ensureMenuStyles(): void {
     .kr-preview-stats {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 7px;
-      margin-bottom: 10px;
+      gap: 6px;
+      margin-bottom: 7px;
     }
     .kr-stat-box {
       background: rgba(0, 0, 0, 0.28);
       border: 1px solid rgba(255, 220, 186, 0.18);
-      border-radius: 12px;
-      padding: 8px 9px;
+      border-radius: 10px;
+      padding: 6px 7px;
       text-align: center;
     }
     .kr-stat-label {
@@ -815,12 +839,12 @@ function ensureMenuStyles(): void {
     .kr-preview-collectibles {
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 5px;
       background: rgba(0, 0, 0, 0.26);
-      border-radius: 14px;
-      padding: 10px 12px;
+      border-radius: 12px;
+      padding: 8px 11px;
       border: 1px solid rgba(255, 220, 186, 0.18);
-      font-size: 12px;
+      font-size: 11.5px;
     }
     .kr-coll-row {
       display: flex;
@@ -848,22 +872,24 @@ function ensureMenuStyles(): void {
     .kr-modal-screen {
       justify-content: center;
       align-items: center;
-      padding: 20px;
+      padding: 14px;
       background: rgba(14, 10, 18, 0.64);
       backdrop-filter: blur(6px);
     }
     .kr-modal-card {
-      width: min(740px, 94vw);
-      max-height: 92vh;
+      width: min(760px, 94vw);
+      max-height: 94vh;
       overflow-y: auto;
-      padding: 24px 28px;
+      padding: 18px 24px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 206, 162, 0.34) rgba(18, 12, 20, 0.28);
     }
     .kr-modal-card.is-narrow {
       width: min(500px, 92vw);
     }
     .kr-modal-title {
-      margin: 0 0 6px;
-      font-size: 29px;
+      margin: 0 0 4px;
+      font-size: 26px;
       font-weight: 950;
       text-align: center;
       letter-spacing: 0.7px;
@@ -873,37 +899,45 @@ function ensureMenuStyles(): void {
       color: transparent;
     }
     .kr-modal-sub {
-      margin: 0 0 18px;
+      margin: 0 0 12px;
       text-align: center;
-      font-size: 13px;
+      font-size: 12.5px;
       color: rgba(255, 232, 208, 0.84);
     }
 
     .kr-pause-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 18px;
+      gap: 14px;
       align-items: start;
     }
     .kr-pause-actions {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
+    }
+    .kr-pause-actions .kr-btn {
+      padding: 9px 16px;
+      font-size: 13px;
     }
     .kr-volume-box {
       background: rgba(0, 0, 0, 0.28);
       border: 1px solid rgba(255, 224, 190, 0.2);
-      border-radius: 16px;
-      padding: 14px;
+      border-radius: 14px;
+      padding: 10px 12px;
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 7px;
+    }
+    .kr-volume-box .kr-btn {
+      padding: 7px 14px;
+      font-size: 12px;
     }
     .kr-slider-row {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      font-size: 12px;
+      gap: 3px;
+      font-size: 11.5px;
       font-weight: 800;
       color: #ffe8cc;
     }
@@ -916,19 +950,19 @@ function ensureMenuStyles(): void {
     .kr-controls-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      margin-top: 12px;
+      gap: 10px;
+      margin-top: 10px;
     }
     .kr-ctrl-col {
       background: rgba(0, 0, 0, 0.28);
       border: 1px solid rgba(255, 224, 190, 0.2);
-      border-radius: 14px;
-      padding: 12px 14px;
-      font-size: 12px;
+      border-radius: 13px;
+      padding: 9px 12px;
+      font-size: 11.5px;
     }
     .kr-ctrl-col h4 {
-      margin: 0 0 8px;
-      font-size: 12px;
+      margin: 0 0 5px;
+      font-size: 11px;
       letter-spacing: 0.8px;
       text-transform: uppercase;
       color: #ffd166;
@@ -937,7 +971,7 @@ function ensureMenuStyles(): void {
       display: flex;
       justify-content: space-between;
       gap: 8px;
-      padding: 3.5px 0;
+      padding: 2.5px 0;
       border-bottom: 1px dashed rgba(255, 224, 190, 0.12);
     }
     .kr-ctrl-item:last-child { border-bottom: none; }
@@ -947,7 +981,152 @@ function ensureMenuStyles(): void {
       white-space: nowrap;
     }
 
-    /* Level Complete */
+    /* Level Complete + Animated Rank Stamp */
+    .kr-rank-stamp-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      margin: -4px 0 14px;
+    }
+    .kr-rank-stamp {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 56px;
+      font-weight: 950;
+      line-height: 1;
+      border: 4px solid #fff8d6;
+      letter-spacing: -1px;
+      animation: krRankStampIn 0.58s cubic-bezier(0.22, 1.55, 0.36, 1) forwards;
+    }
+    .kr-rank-stamp.is-rank-S {
+      background: linear-gradient(135deg, #fff9c4, #ffd166 42%, #ff8fab 100%);
+      color: #361306;
+      box-shadow: 0 0 38px rgba(255, 214, 102, 0.92), 0 0 64px rgba(255, 138, 178, 0.55), inset 0 2px 10px rgba(255, 255, 255, 0.8);
+      text-shadow: 0 2px 0 rgba(255, 255, 255, 0.65);
+      animation: krRankStampIn 0.58s cubic-bezier(0.22, 1.55, 0.36, 1) forwards, krRankSGlow 2.2s ease-in-out 0.6s infinite;
+    }
+    .kr-rank-stamp.is-rank-A {
+      background: linear-gradient(135deg, #e2ffe9, #4ade80 55%, #16a34a);
+      color: #062b12;
+      box-shadow: 0 0 28px rgba(74, 222, 128, 0.72), inset 0 2px 8px rgba(255, 255, 255, 0.65);
+    }
+    .kr-rank-stamp.is-rank-B {
+      background: linear-gradient(135deg, #e0f7ff, #38bdf8 55%, #0284c7);
+      color: #062036;
+      box-shadow: 0 0 26px rgba(56, 189, 248, 0.7), inset 0 2px 8px rgba(255, 255, 255, 0.65);
+    }
+    .kr-rank-stamp.is-rank-C {
+      background: linear-gradient(135deg, #ffe7cc, #f4a261 55%, #b45309);
+      color: #2f1404;
+      box-shadow: 0 0 22px rgba(244, 162, 97, 0.62), inset 0 2px 8px rgba(255, 255, 255, 0.55);
+    }
+    .kr-rank-badges {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+    }
+    .kr-rank-caption {
+      font-size: 11px;
+      font-weight: 950;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: #ffe8b8;
+    }
+    .kr-badge-new-rank {
+      font-size: 10.5px;
+      font-weight: 950;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #ff7eb3, #ffd166);
+      color: #2c0b16;
+      border: 1px solid #fff6d6;
+      box-shadow: 0 0 14px rgba(255, 198, 102, 0.65);
+    }
+    .kr-badge-no-deaths {
+      font-size: 10.5px;
+      font-weight: 950;
+      padding: 3px 11px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #ffe875, #f4a261);
+      color: #2b1306;
+      border: 1px solid #fff8d4;
+      box-shadow: 0 0 14px rgba(255, 209, 102, 0.72);
+    }
+
+    /* World Map Node & Preview Rank Medals */
+    .kr-node-rank {
+      position: absolute;
+      top: -6px;
+      right: -8px;
+      width: 27px;
+      height: 27px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      font-weight: 950;
+      border: 2px solid #fff7d6;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+    }
+    .kr-node-rank.is-boss-pos {
+      right: auto;
+      left: -8px;
+    }
+    .kr-node-rank.is-rank-S { background: linear-gradient(135deg, #fff6b8, #ffd166 50%, #ff8fab); color: #361306; box-shadow: 0 0 14px rgba(255, 209, 102, 0.85), 0 4px 10px rgba(0,0,0,0.5); }
+    .kr-node-rank.is-rank-A { background: linear-gradient(135deg, #d8ffe4, #4ade80 55%, #16a34a); color: #052e16; }
+    .kr-node-rank.is-rank-B { background: linear-gradient(135deg, #dff6ff, #38bdf8 55%, #0284c7); color: #062036; }
+    .kr-node-rank.is-rank-C { background: linear-gradient(135deg, #ffe2c6, #f4a261 55%, #b45309); color: #2f1404; }
+    .kr-preview-rank-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 10px;
+      border-radius: 11px;
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 220, 186, 0.2);
+      margin-bottom: 7px;
+      font-size: 11.5px;
+      font-weight: 850;
+      color: #ffe8cc;
+    }
+    .kr-preview-rank-medal {
+      display: inline-grid;
+      place-items: center;
+      min-width: 28px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 950;
+      border: 2px solid #fff7d6;
+    }
+    .kr-preview-rank-medal.is-rank-S { background: linear-gradient(135deg, #fff6b8, #ffd166 50%, #ff8fab); color: #361306; box-shadow: 0 0 14px rgba(255, 209, 102, 0.72); }
+    .kr-preview-rank-medal.is-rank-A { background: linear-gradient(135deg, #d8ffe4, #4ade80 55%, #16a34a); color: #052e16; }
+    .kr-preview-rank-medal.is-rank-B { background: linear-gradient(135deg, #dff6ff, #38bdf8 55%, #0284c7); color: #062036; }
+    .kr-preview-rank-medal.is-rank-C { background: linear-gradient(135deg, #ffe2c6, #f4a261 55%, #b45309); color: #2f1404; }
+    .kr-preview-rank-medal.is-none {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 224, 194, 0.24);
+      color: rgba(255, 232, 204, 0.5);
+    }
+
+    @keyframes krRankStampIn {
+      0% { opacity: 0; transform: scale(2.1) rotate(-18deg); }
+      65% { opacity: 1; transform: scale(0.92) rotate(4deg); }
+      100% { opacity: 1; transform: scale(1) rotate(0deg); }
+    }
+    @keyframes krRankSGlow {
+      0%, 100% { filter: brightness(1); transform: scale(1); }
+      50% { filter: brightness(1.18); transform: scale(1.06); }
+    }
+
     .kr-results-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -1057,6 +1236,9 @@ export class MenuScreens {
       } else if (e.key === 'e' || e.key === 'E' || e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
         e.preventDefault();
         this.switchWorld(1);
+      } else if (e.key === 'y' || e.key === 'Y') {
+        e.preventDefault();
+        this.toggleUnlockAllFromPad();
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         this.tryLaunchSelectedLevel();
@@ -1229,7 +1411,7 @@ export class MenuScreens {
       <div class="kr-panel kr-title-card">
         <span class="kr-title-eyebrow">Edición Kitsune • 2.5D</span>
         <h1 class="kr-title-logo">KITSUNE<br/>RUSH 2.5D</h1>
-        <p class="kr-title-sub">Plataformero 3D • 20 Niveles • 5 Jefes</p>
+        <p class="kr-title-sub">Plataformero 2.5D • 20 Niveles • 5 Jefes</p>
         <div class="kr-title-actions">
           <button class="kr-btn kr-btn-primary" data-act="play">▶ JUGAR</button>
           <button class="kr-btn" data-act="map">🗺 MAPA DE MUNDOS</button>
@@ -1450,6 +1632,7 @@ export class MenuScreens {
             title="${escapeHtml(code + ' ' + lvl.name)}"
           >
             ${isBoss ? `<span class="kr-map-node-crown">👑</span>` : ''}
+            ${prog?.completed && prog?.bestRank ? `<span class="kr-node-rank is-rank-${prog.bestRank} ${isBoss ? 'is-boss-pos' : ''}">${prog.bestRank}</span>` : ''}
             ${
               unlocked
                 ? `<span class="kr-map-node-code">${escapeHtml(code)}</span><span class="kr-map-node-sub">${isBoss ? 'JEFE' : 'ETAPA'}</span>`
@@ -1535,6 +1718,15 @@ export class MenuScreens {
           ${lvl.hasPhaseShift ? `<span class="kr-chip" style="border-color:#ff4fd8;color:#ffc4f2">✦ Cambio de Fase</span>` : ''}
           ${isBoss ? `<span class="kr-chip" style="border-color:#ffd166;color:#ffeaa8">👑 Jefe de Mundo</span>` : ''}
           ${prog?.completed ? `<span class="kr-chip" style="border-color:#4ade80;color:#bbf7d0">✓ Completado</span>` : ''}
+        </div>
+
+        <div class="kr-preview-rank-row">
+          <span>Mejor Rango</span>
+          ${
+            prog?.bestRank
+              ? `<span class="kr-preview-rank-medal is-rank-${prog.bestRank}">Rango ${prog.bestRank}</span>`
+              : `<span class="kr-preview-rank-medal is-none">—</span>`
+          }
         </div>
 
         <div class="kr-preview-stats">
@@ -1677,6 +1869,8 @@ export class MenuScreens {
         this.pauseEl.querySelector<HTMLInputElement>('[data-act="vol-music"]')?.closest<HTMLElement>('.kr-slider-row') ?? null,
         this.pauseEl.querySelector<HTMLInputElement>('[data-act="vol-sfx"]')?.closest<HTMLElement>('.kr-slider-row') ?? null,
         this.pauseEl.querySelector<HTMLElement>('[data-act="mute"]'),
+        this.pauseEl.querySelector<HTMLElement>('[data-act="toggle-bloom"]'),
+        this.pauseEl.querySelector<HTMLElement>('[data-act="toggle-shake"]'),
       ].filter((el): el is HTMLElement => Boolean(el));
     }
     if (
@@ -1931,6 +2125,8 @@ export class MenuScreens {
   public showPause(save: SaveData, inputMode: 'xbox' | 'keyboard' = 'keyboard'): void {
     this.hideAll();
     this.currentSave = save;
+    const bloomOn = save.bloomEnabled ?? true;
+    const shakeOn = save.screenShakeEnabled ?? true;
 
     this.pauseEl.innerHTML = `
       <div class="kr-panel kr-modal-card">
@@ -1956,6 +2152,8 @@ export class MenuScreens {
               <input type="range" min="0" max="100" value="${Math.round(save.sfxVolume * 100)}" data-act="vol-sfx" />
             </label>
             <button class="kr-btn kr-btn-ghost" data-act="mute">${save.muted ? '🔇 Activar Audio' : '🔊 Silenciar Todo'}</button>
+            <button class="kr-btn kr-btn-ghost" data-act="toggle-bloom">${bloomOn ? '✨ Gráficos: Alto' : '⚡ Gráficos: Rendimiento'}</button>
+            <button class="kr-btn kr-btn-ghost" data-act="toggle-shake">${shakeOn ? '📳 Sacudida: Sí' : '📴 Sacudida: No'}</button>
           </div>
         </div>
 
@@ -2010,6 +2208,24 @@ export class MenuScreens {
       this.focusedIndex = prevIdx;
       this.applyMenuFocus();
     });
+    this.pauseEl.querySelector('[data-act="toggle-bloom"]')?.addEventListener('click', () => {
+      save.bloomEnabled = !(save.bloomEnabled ?? true);
+      this.callbacks.onSettingsChange?.(save.bloomEnabled, save.screenShakeEnabled ?? true);
+      this.callbacks.onUiSelect?.();
+      const prevIdx = this.focusedIndex;
+      this.showPause(save, inputMode);
+      this.focusedIndex = prevIdx;
+      this.applyMenuFocus();
+    });
+    this.pauseEl.querySelector('[data-act="toggle-shake"]')?.addEventListener('click', () => {
+      save.screenShakeEnabled = !(save.screenShakeEnabled ?? true);
+      this.callbacks.onSettingsChange?.(save.bloomEnabled ?? true, save.screenShakeEnabled);
+      this.callbacks.onUiSelect?.();
+      const prevIdx = this.focusedIndex;
+      this.showPause(save, inputMode);
+      this.focusedIndex = prevIdx;
+      this.applyMenuFocus();
+    });
 
     this.pauseEl.classList.add('is-active');
     this.enterMenuScreen('pause', 0);
@@ -2039,11 +2255,27 @@ export class MenuScreens {
     const letters = ['K', 'I', 'R', 'A'];
     const canNext = result.hasNextLevel !== false && !result.isFinalLevel;
     const codeLabel = result.levelCode ? `${result.levelCode} — ` : `Nivel ${result.levelId} — `;
+    const rank = result.rank;
+    const noDeaths = result.deaths === 0;
 
     this.completeEl.innerHTML = `
       <div class="kr-panel kr-modal-card is-narrow">
         <h2 class="kr-modal-title">¡NIVEL COMPLETADO!</h2>
         <p class="kr-modal-sub">${escapeHtml(codeLabel)}${escapeHtml(result.levelName)}</p>
+
+        ${
+          rank || noDeaths
+            ? `
+          <div class="kr-rank-stamp-wrap">
+            ${rank ? `<div class="kr-rank-caption">Rango Final</div><div class="kr-rank-stamp is-rank-${rank}">${rank}</div>` : ''}
+            <div class="kr-rank-badges">
+              ${result.isNewBestRank ? `<span class="kr-badge-new-rank">✨ ¡Nuevo Récord!</span>` : ''}
+              ${noDeaths ? `<span class="kr-badge-no-deaths">👑 ¡SIN CAÍDAS!</span>` : ''}
+            </div>
+          </div>
+        `
+            : ''
+        }
 
         <div class="kr-results-grid">
           <div class="kr-result-tile">
@@ -2191,6 +2423,7 @@ export class MenuScreens {
           <div class="kr-ctrl-item"><span>Salto de Pared (Wall-Jump)</span><span class="kr-ctrl-key">A junto a muro</span></div>
           <div class="kr-ctrl-item"><span>Ataque Giro</span><span class="kr-ctrl-key">X</span></div>
           <div class="kr-ctrl-item"><span>Rodar / Roll-Jump</span><span class="kr-ctrl-key">B o RB (+A)</span></div>
+          <div class="kr-ctrl-item"><span>Impulso Aéreo (Foxfire Dash)</span><span class="kr-ctrl-key">B / RB en el aire</span></div>
           <div class="kr-ctrl-item"><span>Golpe en Picado</span><span class="kr-ctrl-key">↓+B / LT / RT</span></div>
           <div class="kr-ctrl-item"><span>Cambio de Fase</span><span class="kr-ctrl-key">Y o LB</span></div>
           <div class="kr-ctrl-item"><span>Pausa / Reinicio Checkpoint</span><span class="kr-ctrl-key">Start / Back</span></div>
@@ -2202,6 +2435,7 @@ export class MenuScreens {
           <div class="kr-ctrl-item"><span>Salto de Pared (Wall-Jump)</span><span class="kr-ctrl-key">Espacio en muro</span></div>
           <div class="kr-ctrl-item"><span>Ataque Giro</span><span class="kr-ctrl-key">J / Z / Clic</span></div>
           <div class="kr-ctrl-item"><span>Rodar / Roll-Jump</span><span class="kr-ctrl-key">Shift / K (+Espacio)</span></div>
+          <div class="kr-ctrl-item"><span>Impulso Aéreo (Foxfire Dash)</span><span class="kr-ctrl-key">Shift / K en el aire</span></div>
           <div class="kr-ctrl-item"><span>Golpe en Picado</span><span class="kr-ctrl-key">Ctrl / C / S aire</span></div>
           <div class="kr-ctrl-item"><span>Cambio de Fase</span><span class="kr-ctrl-key">E / Q</span></div>
           <div class="kr-ctrl-item"><span>Pausa / Reinicio Checkpoint</span><span class="kr-ctrl-key">Esc o P / R</span></div>

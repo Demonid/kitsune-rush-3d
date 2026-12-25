@@ -8,6 +8,8 @@ export const WALK_SPEED = 6.5;
 export const RUN_SPEED = 11.4;
 export const ROLL_SPEED = 17.5;
 export const ROLL_DURATION = 0.40;
+export const AIR_DASH_SPEED = 20.5;
+export const AIR_DASH_DURATION = 0.22;
 export const WALL_SLIDE_MAX_FALL = -4.2;
 export const WALL_JUMP_VEL_X = 12.0;
 export const WALL_JUMP_VEL_Y = 15.2;
@@ -32,6 +34,8 @@ export type AnimState =
   | 'walk'
   | 'run'
   | 'roll_dash'
+  | 'air_dash'
+  | 'skid'
   | 'jump'
   | 'double_jump'
   | 'tail_glide'
@@ -42,6 +46,8 @@ export type AnimState =
   | 'wall_slide'
   | 'hurt'
   | 'victory';
+
+export type LevelRank = 'S' | 'A' | 'B' | 'C';
 
 export type BiomeId =
   | 'amber_forest'
@@ -218,6 +224,9 @@ export interface PlayerState {
   invulnTimer: number;
   spinTimer: number;
   rollTimer: number;
+  airDashTimer: number;
+  airDashReady: boolean;
+  feverTimer: number;
   groundPounding: boolean;
   tailGliding: boolean;
   doubleJumpUsed: boolean;
@@ -253,10 +262,14 @@ export interface HudState {
   bossHp?: number;
   bossMaxHp?: number;
   bossName?: string;
+  bossSubtitle?: string;
   bossPhase?: number;
   elapsedSec: number;
   activeHint: string | null;
   comboCount: number;
+  comboTimerRatio: number;
+  airDashReady: boolean;
+  feverActive: boolean;
 }
 
 export interface LevelProgress {
@@ -267,6 +280,7 @@ export interface LevelProgress {
   starCrystals: [boolean, boolean, boolean];
   bestTimeSec: number | null;
   bestDeaths: number | null;
+  bestRank?: LevelRank | null;
 }
 
 export interface SaveData {
@@ -276,6 +290,8 @@ export interface SaveData {
   musicVolume: number;
   sfxVolume: number;
   muted: boolean;
+  bloomEnabled: boolean;
+  screenShakeEnabled: boolean;
 }
 
 export type SfxName =
@@ -284,6 +300,12 @@ export type SfxName =
   | 'glide'
   | 'spin'
   | 'roll'
+  | 'air_dash'
+  | 'skid'
+  | 'fever'
+  | 'boss_roar'
+  | 'boss_ko'
+  | 'rank_s'
   | 'stomp'
   | 'crate_break'
   | 'crate_bounce'
@@ -324,7 +346,12 @@ export interface VfxEvent {
     | 'cannon_blast'
     | 'phase_burst'
     | 'hurt_stars'
-    | 'hit_pop';
+    | 'hit_pop'
+    | 'foxfire_dash'
+    | 'wall_spark'
+    | 'skid_dust'
+    | 'boss_ko'
+    | 'confetti';
   pos: Vec3;
   color?: number;
   scale?: number;

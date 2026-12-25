@@ -277,10 +277,28 @@ function createRoundedSneakerBody(w: number, h: number, d: number): THREE.Buffer
   return geo;
 }
 
+interface AfterimageGhost {
+  group: THREE.Group;
+  body: THREE.Group;
+  head: THREE.Group;
+  tail: THREE.Group;
+  material: THREE.MeshBasicMaterial;
+  active: boolean;
+  age: number;
+  lifetime: number;
+  baseScale: THREE.Vector3;
+}
+
+const TRAIL_SAMPLES = 22;
+const GHOST_POOL_SIZE = 4;
+const GHOST_INTERVAL = 0.055;
+const GHOST_LIFETIME = 0.28;
+
 /**
  * Kira — upgraded stylized 3D anime fox-girl protagonist (~1.75 units tall).
  * Silky hair curves, zero jagged black triangles, 1024x1024 jewel-eyed face,
- * plush voluminous 5-segment fox tail with cream-white tip, rich indie-AAA materials.
+ * plush voluminous 5-segment fox tail with cream-white tip, dynamic foxfire
+ * tail ribbon trail, glowing afterimage ghosts, and Fever shimmer aura.
  */
 export class FoxGirlCharacter {
   public readonly root: THREE.Group;
@@ -293,6 +311,34 @@ export class FoxGirlCharacter {
   private readonly rig: FoxGirlRig;
   private readonly faceMat: THREE.MeshStandardMaterial;
   private readonly shadowMat: THREE.MeshBasicMaterial;
+
+  // World-space deluxe VFX (auto-attached to root.parent!)
+  private readonly worldFxGroup: THREE.Group;
+  private worldFxParent: THREE.Object3D | null = null;
+  private readonly tailTipLocal = new THREE.Vector3(0, 0.12, -0.44);
+  private readonly tmpWorldTip = new THREE.Vector3();
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpRight = new THREE.Vector3();
+  private readonly tmpCross = new THREE.Vector3();
+  private readonly camForwardApprox = new THREE.Vector3(0, 0, 1);
+
+  // Foxfire tail ribbon ring/shift buffer (2 crossed perpendicular strips for lush 3D volume)
+  private readonly trailPoints: THREE.Vector3[] = Array.from({ length: TRAIL_SAMPLES }, () => new THREE.Vector3());
+  private trailCount = 0;
+  private trailIntensity = 0;
+  private trailSampleAccum = 0;
+  private readonly trailGeo: THREE.BufferGeometry;
+  private readonly trailMat: THREE.MeshBasicMaterial;
+  private readonly trailMesh: THREE.Mesh;
+  private readonly trailPositions: Float32Array;
+  private readonly trailColors: Float32Array;
+
+  // Pooled translucent glowing peach-amber holographic Kira afterimage silhouettes
+  private readonly ghosts: AfterimageGhost[] = [];
+  private readonly ghostGeometries: THREE.BufferGeometry[] = [];
+  private ghostTimer = 0;
+  private ghostCursor = 0;
+  private lastStateSnapshot: PlayerState | null = null;
 
   private isShadowGrounded = true;
   private invulnClock = 0;
@@ -1135,6 +1181,182 @@ export class FoxGirlCharacter {
     shieldCharm.add(charmCore, charmHalo, cEarL, cEarR);
     this.root.add(shieldCharm);
 
+    // --- Warm Golden ¡Fiebre Kitsune! Shimmer Aura ---
+    const feverAuraGroup = new THREE.Group();
+    feverAuraGroup.name = 'KiraFeverAura';
+    feverAuraGroup.visible = false;
+
+    const feverCylGeo = new THREE.CylinderGeometry(0.84, 0.62, 1.88, 28, 1, true);
+    const feverCylMat = new THREE.MeshBasicMaterial({
+      map: this.textures.feverAura,
+      color: new THREE.Color(1.42, 1.12, 0.56),
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const feverCylinder = new THREE.Mesh(feverCylGeo, feverCylMat);
+    feverCylinder.position.y = 0.94;
+
+    const feverRingGeo = new THREE.TorusGeometry(0.76, 0.036, 8, 36);
+    const feverRingMatA = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.5, 1.24, 0.62),
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const feverRingA = new THREE.Mesh(feverRingGeo, feverRingMatA);
+    feverRingA.position.y = 0.78;
+    feverRingA.rotation.x = Math.PI * 0.5;
+
+    const feverRingMatB = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(1.45, 0.96, 0.58),
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const feverRingB = new THREE.Mesh(feverRingGeo, feverRingMatB);
+    feverRingB.position.y = 1.14;
+    feverRingB.scale.setScalar(0.86);
+    feverRingB.rotation.x = Math.PI * 0.5;
+
+    feverAuraGroup.add(feverCylinder, feverRingA, feverRingB);
+    this.root.add(feverAuraGroup);
+
+    // --- World-Space Deluxe Effects Group (Foxfire Tail Ribbon + Afterimage Ghost Pool) ---
+    this.worldFxGroup = new THREE.Group();
+    this.worldFxGroup.name = 'KiraWorldFx';
+
+    // Continuous smooth cross-ribbon geometry (2 perpendicular ribbons for 3D lushness from every angle)
+    const vertsPerRibbon = TRAIL_SAMPLES * 2;
+    const totalVerts = vertsPerRibbon * 2;
+    this.trailPositions = new Float32Array(totalVerts * 3);
+    this.trailColors = new Float32Array(totalVerts * 3);
+    const trailUvs = new Float32Array(totalVerts * 2);
+    const trailIndices: number[] = [];
+
+    for (let strip = 0; strip < 2; strip++) {
+      const baseV = strip * vertsPerRibbon;
+      for (let i = 0; i < TRAIL_SAMPLES; i++) {
+        const u = i / (TRAIL_SAMPLES - 1);
+        const idx = baseV + i * 2;
+        trailUvs[idx * 2] = u;
+        trailUvs[idx * 2 + 1] = 0;
+        trailUvs[(idx + 1) * 2] = u;
+        trailUvs[(idx + 1) * 2 + 1] = 1;
+        if (i < TRAIL_SAMPLES - 1) {
+          const a = idx;
+          const b = idx + 1;
+          const c = idx + 2;
+          const d = idx + 3;
+          trailIndices.push(a, c, b, b, c, d);
+        }
+      }
+    }
+
+    this.trailGeo = new THREE.BufferGeometry();
+    this.trailGeo.setAttribute('position', new THREE.BufferAttribute(this.trailPositions, 3));
+    this.trailGeo.setAttribute('color', new THREE.BufferAttribute(this.trailColors, 3));
+    this.trailGeo.setAttribute('uv', new THREE.BufferAttribute(trailUvs, 2));
+    this.trailGeo.setIndex(trailIndices);
+
+    this.trailMat = new THREE.MeshBasicMaterial({
+      map: this.textures.foxfireRibbon,
+      color: new THREE.Color(1.48, 1.06, 0.62),
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    this.trailMesh = new THREE.Mesh(this.trailGeo, this.trailMat);
+    this.trailMesh.frustumCulled = false;
+    this.trailMesh.visible = false;
+    this.trailMesh.renderOrder = 4;
+    this.worldFxGroup.add(this.trailMesh);
+
+    // Lightweight shared silhouette geometries for the 4 pooled glowing afterimage ghosts
+    const gHead = new THREE.SphereGeometry(0.20, 12, 10);
+    gHead.scale(1.04, 0.98, 0.95);
+    const gEar = new THREE.ConeGeometry(0.068, 0.24, 8);
+    const gHair = new THREE.CylinderGeometry(0.16, 0.22, 0.56, 10);
+    const gTorso = new THREE.CylinderGeometry(0.14, 0.12, 0.34, 12);
+    const gSkirt = new THREE.CylinderGeometry(0.14, 0.27, 0.28, 14);
+    const gLeg = new THREE.CapsuleGeometry(0.056, 0.54, 4, 8);
+    const gTail = new THREE.CapsuleGeometry(0.20, 0.62, 6, 10);
+    gTail.rotateX(Math.PI * 0.5);
+    this.ghostGeometries.push(gHead, gEar, gHair, gTorso, gSkirt, gLeg, gTail);
+
+    for (let i = 0; i < GHOST_POOL_SIZE; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(1.38, 0.92, 0.52),
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+
+      const group = new THREE.Group();
+      group.visible = false;
+      group.renderOrder = 2;
+
+      const body = new THREE.Group();
+      group.add(body);
+
+      const torsoM = new THREE.Mesh(gTorso, mat);
+      torsoM.position.y = 1.06;
+      const skirtM = new THREE.Mesh(gSkirt, mat);
+      skirtM.position.y = 0.80;
+      const legLM = new THREE.Mesh(gLeg, mat);
+      legLM.position.set(0.09, 0.36, 0);
+      const legRM = new THREE.Mesh(gLeg, mat);
+      legRM.position.set(-0.09, 0.36, 0);
+
+      const headG = new THREE.Group();
+      headG.position.set(0, 1.48, 0.01);
+      headG.add(new THREE.Mesh(gHead, mat));
+      const earLM = new THREE.Mesh(gEar, mat);
+      earLM.position.set(0.12, 0.24, -0.01);
+      earLM.rotation.z = -0.26;
+      const earRM = new THREE.Mesh(gEar, mat);
+      earRM.position.set(-0.12, 0.24, -0.01);
+      earRM.rotation.z = 0.26;
+      const hairM = new THREE.Mesh(gHair, mat);
+      hairM.position.set(0, -0.24, -0.14);
+      hairM.rotation.x = 0.16;
+      headG.add(earLM, earRM, hairM);
+
+      const tailG = new THREE.Group();
+      tailG.position.set(0, 0.88, -0.14);
+      const tailM = new THREE.Mesh(gTail, mat);
+      tailM.position.set(0, 0.08, -0.46);
+      tailG.add(tailM);
+
+      body.add(torsoM, skirtM, legLM, legRM, headG, tailG);
+      this.worldFxGroup.add(group);
+
+      this.ghosts.push({
+        group,
+        body,
+        head: headG,
+        tail: tailG,
+        material: mat,
+        active: false,
+        age: 0,
+        lifetime: GHOST_LIFETIME,
+        baseScale: new THREE.Vector3(1, 1, 1),
+      });
+    }
+
     // --- Crash-4-Style Glowing Yellow/Peach Drop Shadow Ring ---
     const shadowGeo = new THREE.PlaneGeometry(1.55, 1.55);
     shadowGeo.rotateX(-Math.PI * 0.5);
@@ -1183,6 +1405,10 @@ export class FoxGirlCharacter {
       spinVortex,
       shieldAura,
       shieldCharm,
+      feverAuraGroup,
+      feverCylinder,
+      feverRingA,
+      feverRingB,
       shadowRing,
     };
   }
@@ -1197,7 +1423,249 @@ export class FoxGirlCharacter {
     this.animator.setExpressionOverride(null);
   }
 
+  /**
+   * Manually spawn one translucent peach-amber Kira afterimage silhouette
+   * at her current pose & world position (also triggered automatically during
+   * rollTimer > 0, airDashTimer > 0, or feverTimer > 0).
+   */
+  public triggerAfterimage(colorTint?: number): void {
+    if (!this.worldFxParent) return;
+    if (this.lastStateSnapshot && this.lastStateSnapshot.inBarrelId !== null) return;
+
+    const slot = this.ghosts[this.ghostCursor];
+    this.ghostCursor = (this.ghostCursor + 1) % GHOST_POOL_SIZE;
+
+    slot.active = true;
+    slot.age = 0;
+    slot.lifetime = GHOST_LIFETIME;
+    slot.group.visible = true;
+    slot.group.position.copy(this.root.position);
+    slot.group.rotation.y = this.root.rotation.y;
+
+    slot.body.position.copy(this.rig.bodyPivot.position);
+    slot.body.rotation.copy(this.rig.bodyPivot.rotation);
+    slot.baseScale.copy(this.rig.bodyPivot.scale);
+    slot.body.scale.copy(slot.baseScale);
+
+    // Subtle torso pitch transfer so air-dash / skid silhouettes read unmistakably!
+    const isSomersault =
+      this.lastStateSnapshot !== null &&
+      (this.lastStateSnapshot.anim === 'roll_dash' || this.lastStateSnapshot.anim === 'double_jump');
+    if (!isSomersault) {
+      const pitchLean = this.rig.hips.rotation.x + this.rig.spine.rotation.x * 0.45;
+      slot.body.rotation.x += pitchLean * 0.42;
+    }
+    slot.head.rotation.x = this.rig.head.rotation.x * 0.4;
+    slot.tail.rotation.copy(this.rig.tailRoot.rotation);
+
+    if (colorTint !== undefined) {
+      slot.material.color.setHex(colorTint).multiplyScalar(1.38);
+    } else if (this.lastStateSnapshot && this.lastStateSnapshot.feverTimer > 0) {
+      slot.material.color.setRGB(1.55, 1.24, 0.56);
+    } else if (this.lastStateSnapshot && this.lastStateSnapshot.airDashTimer > 0) {
+      slot.material.color.setRGB(1.58, 1.06, 0.58);
+    } else {
+      slot.material.color.setRGB(1.36, 0.88, 0.52);
+    }
+    slot.material.opacity = 0.58;
+  }
+
+  private syncWorldFxParent(): void {
+    const targetParent = this.root.parent;
+    if (targetParent !== this.worldFxParent) {
+      if (this.worldFxParent) {
+        this.worldFxParent.remove(this.worldFxGroup);
+      }
+      this.worldFxParent = targetParent;
+      if (targetParent) {
+        targetParent.add(this.worldFxGroup);
+      }
+      // Reset trail & ghosts on scene reparenting so no stretched artifacts appear
+      this.trailCount = 0;
+      this.trailIntensity = 0;
+      this.trailMesh.visible = false;
+      for (const g of this.ghosts) {
+        g.active = false;
+        g.group.visible = false;
+      }
+    }
+  }
+
+  private updateTailTrail(dt: number, state: PlayerState): void {
+    if (!this.worldFxParent) return;
+
+    const tipSeg = this.rig.tailSegments[this.rig.tailSegments.length - 1];
+    this.root.updateMatrixWorld(true);
+    this.tmpWorldTip.copy(this.tailTipLocal);
+    tipSeg.localToWorld(this.tmpWorldTip);
+
+    // If inside a barrel, trace Kira's body center instead so barrel flight leaves a glowing arc!
+    if (state.inBarrelId !== null) {
+      this.tmpWorldTip.set(state.pos.x, state.pos.y + 0.85, state.pos.z);
+    }
+
+    const active =
+      state.anim === 'roll_dash' ||
+      state.anim === 'air_dash' ||
+      state.anim === 'double_jump' ||
+      state.anim === 'spin_attack' ||
+      state.feverTimer > 0 ||
+      state.inBarrelId !== null ||
+      state.rollTimer > 0 ||
+      state.airDashTimer > 0;
+
+    const targetIntensity = active ? 1 : 0;
+    this.trailIntensity += (targetIntensity - this.trailIntensity) * (1 - Math.exp(-(active ? 18 : 6.5) * dt));
+
+    // Guard against respawns / teleports
+    if (this.trailCount > 0) {
+      const prevHead = this.trailPoints[this.trailCount - 1];
+      if (prevHead.distanceToSquared(this.tmpWorldTip) > 10.5) {
+        this.trailCount = 0;
+      }
+    }
+
+    this.trailSampleAccum += dt;
+    const shouldPush = this.trailCount === 0 || this.trailSampleAccum >= 0.016;
+    if (shouldPush) {
+      this.trailSampleAccum = 0;
+      if (this.trailCount < TRAIL_SAMPLES) {
+        this.trailPoints[this.trailCount].copy(this.tmpWorldTip);
+        this.trailCount++;
+      } else {
+        // Shift ring buffer cleanly with zero allocations
+        const recycled = this.trailPoints[0];
+        for (let i = 0; i < TRAIL_SAMPLES - 1; i++) {
+          this.trailPoints[i] = this.trailPoints[i + 1];
+        }
+        recycled.copy(this.tmpWorldTip);
+        this.trailPoints[TRAIL_SAMPLES - 1] = recycled;
+      }
+    } else if (this.trailCount > 0) {
+      // Keep freshest tip vertex locked tight to Kira's fluffy tail tip every frame!
+      this.trailPoints[this.trailCount - 1].copy(this.tmpWorldTip);
+    }
+
+    if (this.trailIntensity <= 0.02 || this.trailCount < 2) {
+      this.trailMesh.visible = false;
+      return;
+    }
+
+    this.trailMesh.visible = true;
+    const feverBoost = state.feverTimer > 0 ? 1.24 : 1.0;
+    const dashBoost = state.anim === 'air_dash' || state.inBarrelId !== null ? 1.32 : 1.0;
+    const maxHalfW = 0.30 * feverBoost * dashBoost;
+
+    if (state.feverTimer > 0) {
+      this.trailMat.color.setRGB(1.62, 1.32, 0.54);
+    } else if (state.anim === 'air_dash') {
+      this.trailMat.color.setRGB(1.64, 1.08, 0.58);
+    } else {
+      this.trailMat.color.setRGB(1.48, 1.04, 0.62);
+    }
+    this.trailMat.opacity = Math.min(1, this.trailIntensity * 0.94);
+
+    // Fill vertex buffer for both crossed perpendicular ribbon strips
+    const vertsPerRibbon = TRAIL_SAMPLES * 2;
+    const lastIdx = this.trailCount - 1;
+
+    for (let i = 0; i < TRAIL_SAMPLES; i++) {
+      // Remap unused leading slots onto oldest valid point so geometry stays smooth
+      const srcIdx = i < TRAIL_SAMPLES - this.trailCount ? 0 : i - (TRAIL_SAMPLES - this.trailCount);
+      const pt = this.trailPoints[srcIdx];
+      const nextPt = this.trailPoints[Math.min(lastIdx, srcIdx + 1)];
+      const prevPt = this.trailPoints[Math.max(0, srcIdx - 1)];
+
+      this.tmpDir.subVectors(nextPt, prevPt);
+      if (this.tmpDir.lengthSq() < 1e-6) {
+        this.tmpDir.set(1, 0, 0);
+      } else {
+        this.tmpDir.normalize();
+      }
+
+      // Strip 0 side vector perpendicular to travel direction & Z-camera view
+      this.tmpRight.crossVectors(this.tmpDir, this.camForwardApprox);
+      if (this.tmpRight.lengthSq() < 1e-5) {
+        this.tmpRight.set(0, 1, 0);
+      } else {
+        this.tmpRight.normalize();
+      }
+      // Strip 1 cross vector perpendicular to both travel & strip 0
+      this.tmpCross.crossVectors(this.tmpDir, this.tmpRight).normalize();
+
+      const t = i / (TRAIL_SAMPLES - 1); // 0 = old end, 1 = bright tail tip
+      const taper = Math.pow(t, 0.68) * (1 - Math.max(0, t - 0.92) * 3.5);
+      const halfW = maxHalfW * Math.max(0.02, taper);
+
+      const brightness = Math.pow(t, 1.35) * this.trailIntensity;
+      // Warm coral-amber -> peach -> bright cream-gold tip
+      const cr = brightness * (0.92 + 0.14 * t);
+      const cg = brightness * (0.48 + 0.48 * t);
+      const cb = brightness * (0.22 + 0.56 * t);
+
+      for (let strip = 0; strip < 2; strip++) {
+        const sideVec = strip === 0 ? this.tmpRight : this.tmpCross;
+        const scaleS = strip === 0 ? halfW : halfW * 0.72;
+        const vBase = strip * vertsPerRibbon + i * 2;
+        const pOff = vBase * 3;
+
+        this.trailPositions[pOff] = pt.x - sideVec.x * scaleS;
+        this.trailPositions[pOff + 1] = pt.y - sideVec.y * scaleS;
+        this.trailPositions[pOff + 2] = pt.z - sideVec.z * scaleS;
+        this.trailPositions[pOff + 3] = pt.x + sideVec.x * scaleS;
+        this.trailPositions[pOff + 4] = pt.y + sideVec.y * scaleS;
+        this.trailPositions[pOff + 5] = pt.z + sideVec.z * scaleS;
+
+        this.trailColors[pOff] = cr;
+        this.trailColors[pOff + 1] = cg;
+        this.trailColors[pOff + 2] = cb;
+        this.trailColors[pOff + 3] = cr;
+        this.trailColors[pOff + 4] = cg;
+        this.trailColors[pOff + 5] = cb;
+      }
+    }
+
+    (this.trailGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (this.trailGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  private updateAfterimages(dt: number, state: PlayerState): void {
+    const shouldSpawn =
+      state.inBarrelId === null &&
+      (state.rollTimer > 0 || state.airDashTimer > 0 || state.feverTimer > 0);
+
+    if (shouldSpawn) {
+      const interval = state.airDashTimer > 0 ? 0.042 : state.feverTimer > 0 ? 0.075 : GHOST_INTERVAL;
+      this.ghostTimer -= dt;
+      if (this.ghostTimer <= 0) {
+        this.ghostTimer = interval;
+        this.triggerAfterimage();
+      }
+    } else {
+      this.ghostTimer = 0;
+    }
+
+    for (const g of this.ghosts) {
+      if (!g.active) continue;
+      g.age += dt;
+      const u = g.age / g.lifetime;
+      if (u >= 1) {
+        g.active = false;
+        g.group.visible = false;
+        continue;
+      }
+      const fade = (1 - u) * (1 - u);
+      g.material.opacity = fade * 0.56;
+      const expand = 1 + u * 0.09;
+      g.body.scale.set(g.baseScale.x * expand, g.baseScale.y * expand, g.baseScale.z * expand);
+      g.group.position.y += dt * 0.22;
+    }
+  }
+
   public updateVisuals(dt: number, state: PlayerState): void {
+    this.lastStateSnapshot = state;
+    this.syncWorldFxParent();
+
     this.root.position.set(state.pos.x, state.pos.y, state.pos.z);
     this.root.rotation.y = state.facingYaw;
 
@@ -1218,6 +1686,10 @@ export class FoxGirlCharacter {
       this.faceMat.map = this.textures.faces[expr];
       this.faceMat.needsUpdate = true;
     });
+
+    // World-space deluxe Foxfire ribbon trail & glowing afterimage ghosts
+    this.updateTailTrail(dt, state);
+    this.updateAfterimages(dt, state);
 
     const valid = state.shadowValid && state.inBarrelId === null;
     this.shadowRing.visible = valid;
@@ -1269,6 +1741,16 @@ export class FoxGirlCharacter {
 
     if (this.shadowRing.geometry) geometries.add(this.shadowRing.geometry);
     materials.add(this.shadowMat);
+
+    // Detach and dispose world-space Foxfire ribbon & pooled afterimage ghosts cleanly
+    if (this.worldFxParent) {
+      this.worldFxParent.remove(this.worldFxGroup);
+      this.worldFxParent = null;
+    }
+    geometries.add(this.trailGeo);
+    materials.add(this.trailMat);
+    for (const g of this.ghostGeometries) geometries.add(g);
+    for (const gh of this.ghosts) materials.add(gh.material);
 
     geometries.forEach((g) => g.dispose());
     materials.forEach((m) => m.dispose());

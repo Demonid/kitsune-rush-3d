@@ -48,6 +48,7 @@ export class VfxSystem {
   private flatRingGeo: THREE.RingGeometry;
   private starGeo: THREE.OctahedronGeometry;
   private sphereGeo: THREE.SphereGeometry;
+  private confettiGeo: THREE.PlaneGeometry;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -63,6 +64,7 @@ export class VfxSystem {
     this.flatRingGeo = new THREE.RingGeometry(0.55, 1.0, 32);
     this.starGeo = new THREE.OctahedronGeometry(0.14, 0);
     this.sphereGeo = new THREE.SphereGeometry(0.35, 10, 8);
+    this.confettiGeo = new THREE.PlaneGeometry(0.24, 0.12);
   }
 
   private pushParticle(p: ActiveParticle): void {
@@ -520,25 +522,217 @@ export class VfxSystem {
         }
         break;
       }
+
+      case 'foxfire_dash': {
+        const col = ev.color ?? 0xffb347;
+        // Blazing vertical directional shock ring + golden/peach core flash
+        this.spawnRing(p, 0xffd27a, 0.35 * s, 2.35 * s, 0.28, false);
+        this.spawnRing(p, 0xff7b42, 0.25 * s, 1.85 * s, 0.22, false);
+        this.spawnSprite(
+          p,
+          new THREE.Vector3(0, 0.1, 0),
+          0xffe6a8,
+          this.textures.softParticle,
+          0.26,
+          1.3 * s,
+          2.4 * s,
+          0,
+          2.0,
+          true
+        );
+        for (let i = 0; i < 12; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const spd = (2.8 + Math.random() * 4.6) * s;
+          this.spawnSprite(
+            p,
+            new THREE.Vector3(Math.cos(a) * spd, Math.sin(a) * spd * 0.55 + 0.5, (Math.random() - 0.5) * 2.2),
+            i % 3 === 0 ? 0xffffff : i % 2 === 0 ? col : 0xff6e3d,
+            i % 2 === 0 ? this.textures.starParticle : this.textures.softParticle,
+            0.28 + Math.random() * 0.2,
+            0.52 * s,
+            0.06,
+            -3.0,
+            2.6,
+            true
+          );
+        }
+        break;
+      }
+
+      case 'wall_spark': {
+        const col = ev.color ?? 0xffcf5a;
+        const count = Math.max(4, Math.round(5 * s));
+        for (let i = 0; i < count; i++) {
+          const vx = (Math.random() - 0.5) * 4.2 * s;
+          const vy = 1.6 + Math.random() * 2.8;
+          this.spawnSprite(
+            { x: p.x + (Math.random() - 0.5) * 0.18, y: p.y + (Math.random() - 0.5) * 0.28, z: p.z + 0.12 },
+            new THREE.Vector3(vx, vy, (Math.random() - 0.5) * 1.4),
+            i % 2 === 0 ? col : 0xfff3b8,
+            this.textures.starParticle,
+            0.24 + Math.random() * 0.14,
+            0.34 * s,
+            0.05,
+            -14.0,
+            1.4,
+            true
+          );
+        }
+        break;
+      }
+
+      case 'skid_dust': {
+        const col = ev.color ?? 0xf2dfc0;
+        const count = Math.max(4, Math.round(5 * s));
+        for (let i = 0; i < count; i++) {
+          this.spawnSprite(
+            { x: p.x + (Math.random() - 0.5) * 0.45 * s, y: p.y + 0.12, z: p.z + (Math.random() - 0.5) * 0.28 },
+            new THREE.Vector3((Math.random() - 0.5) * 3.4 * s, 0.9 + Math.random() * 1.4, (Math.random() - 0.5) * 1.2),
+            i === 0 ? 0xffdfa8 : col,
+            this.textures.softParticle,
+            0.38 + Math.random() * 0.2,
+            0.52 * s,
+            1.35 * s,
+            -1.4,
+            3.6,
+            false
+          );
+        }
+        break;
+      }
+
+      case 'boss_ko': {
+        // Dramatic multi-wave golden-crimson explosion!
+        const flashMat = new THREE.MeshBasicMaterial({
+          color: 0xfff8c8,
+          transparent: true,
+          opacity: 1,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const flash = new THREE.Mesh(this.sphereGeo, flashMat);
+        flash.position.set(p.x, p.y, p.z);
+        this.pushParticle({
+          obj: flash,
+          vel: new THREE.Vector3(),
+          rotVel: new THREE.Vector3(),
+          age: 0,
+          maxAge: 0.48,
+          gravity: 0,
+          drag: 0,
+          scaleStart: 1.2 * s,
+          scaleEnd: 8.6 * s,
+          fadeOut: true,
+          material: flashMat,
+          disposeMaterial: true,
+          disposeGeometry: false,
+        });
+
+        this.spawnRing(p, 0xff2f45, 0.5 * s, 6.2 * s, 0.62, false);
+        this.spawnRing(p, 0xffc842, 0.38 * s, 5.2 * s, 0.52, true);
+        this.spawnRing({ x: p.x, y: p.y + 0.35, z: p.z }, 0xffffff, 0.3 * s, 4.4 * s, 0.38, false);
+
+        for (let i = 0; i < 24; i++) {
+          const a = (i / 24) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
+          const elev = (Math.random() - 0.2) * 7.2;
+          const spd = (4.2 + Math.random() * 8.0) * s;
+          const isSmoke = i >= 16;
+          this.spawnSprite(
+            p,
+            new THREE.Vector3(Math.cos(a) * spd, elev + 2.2, Math.sin(a) * spd * 0.65),
+            isSmoke ? 0x2e2226 : i % 3 === 0 ? 0xff2e44 : i % 2 === 0 ? 0xffd24a : 0xff7b24,
+            isSmoke ? this.textures.softParticle : this.textures.starParticle,
+            isSmoke ? 0.95 + Math.random() * 0.4 : 0.68 + Math.random() * 0.32,
+            (isSmoke ? 1.25 : 0.95) * s,
+            (isSmoke ? 3.4 : 0.14) * s,
+            isSmoke ? -1.4 : -7.5,
+            1.6,
+            !isSmoke
+          );
+        }
+        break;
+      }
+
+      case 'confetti': {
+        const palette = [0xff5ca8, 0x53f3ff, 0xffe45e, 0x6bff8f, 0xc97bff, 0xff8a3d, 0xffffff];
+        const count = Math.max(22, Math.round(28 * s));
+        for (let i = 0; i < count; i++) {
+          const mat = new THREE.MeshBasicMaterial({
+            color: palette[i % palette.length],
+            map: this.textures.confettiPiece,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 1,
+          });
+          const mesh = new THREE.Mesh(this.confettiGeo, mat);
+          mesh.position.set(
+            p.x + (Math.random() - 0.5) * 1.1 * s,
+            p.y + (Math.random() - 0.2) * 0.8 * s,
+            p.z + (Math.random() - 0.5) * 0.9
+          );
+          const a = Math.random() * Math.PI * 2;
+          const spd = (2.6 + Math.random() * 5.2) * s;
+          this.pushParticle({
+            obj: mesh,
+            vel: new THREE.Vector3(Math.cos(a) * spd, 4.5 + Math.random() * 5.8, Math.sin(a) * spd * 0.55),
+            rotVel: new THREE.Vector3(
+              (Math.random() - 0.5) * 16,
+              (Math.random() - 0.5) * 16,
+              (Math.random() - 0.5) * 12
+            ),
+            age: 0,
+            maxAge: 1.35 + Math.random() * 0.55,
+            gravity: -9.5,
+            drag: 2.1,
+            scaleStart: (0.95 + Math.random() * 0.45) * s,
+            scaleEnd: 0.72 * s,
+            fadeOut: true,
+            material: mat,
+            disposeMaterial: true,
+            disposeGeometry: false,
+          });
+        }
+        break;
+      }
     }
   }
 
   public spawnFloatingText(pos: Vec3, text: string, color = '#ffe57f'): void {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 96;
+    const isShortDigit = text.length <= 2;
+    canvas.width = isShortDigit ? 256 : 512;
+    canvas.height = isShortDigit ? 160 : 144;
     const ctx = canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, 256, 96);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    ctx.font = '900 54px system-ui, -apple-system, sans-serif';
+    const fontSize = isShortDigit ? 96 : text.length > 12 ? 48 : 60;
+    ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(22, 14, 18, 0.92)';
-    ctx.strokeText(text, 128, 48);
-    ctx.fillStyle = color;
-    ctx.fillText(text, 128, 48);
+    ctx.miterLimit = 2;
+
+    const cx = canvas.width * 0.5;
+    const cy = canvas.height * 0.5;
+
+    // Soft dark drop shadow so popups stay razor sharp against bright skies & bloom!
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 6;
+    ctx.lineWidth = isShortDigit ? 18 : 14;
+    ctx.strokeStyle = 'rgba(18, 10, 20, 0.96)';
+    ctx.strokeText(text, cx, cy);
+    ctx.restore();
+
+    // Subtle crisp inner highlight gradient fill
+    const fg = ctx.createLinearGradient(0, cy - fontSize * 0.45, 0, cy + fontSize * 0.45);
+    fg.addColorStop(0, '#ffffff');
+    fg.addColorStop(0.32, color);
+    fg.addColorStop(1, color);
+    ctx.fillStyle = fg;
+    ctx.fillText(text, cx, cy);
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -549,8 +743,12 @@ export class VfxSystem {
       depthWrite: false,
     });
     const sprite = new THREE.Sprite(mat);
-    sprite.position.set(pos.x, pos.y + 1.0, pos.z);
-    sprite.scale.set(2.4, 0.9, 1);
+    sprite.position.set(pos.x, pos.y + (isShortDigit ? 1.15 : 1.05), pos.z);
+    const sx = isShortDigit ? 1.85 : 3.6;
+    const sy = isShortDigit ? 1.15 : 1.02;
+    sprite.scale.set(sx, sy, 1);
+    sprite.userData.baseScaleX = sx;
+    sprite.userData.baseScaleY = sy;
     sprite.renderOrder = 100;
     this.group.add(sprite);
 
@@ -559,8 +757,8 @@ export class VfxSystem {
       material: mat,
       texture,
       age: 0,
-      maxAge: 0.95,
-      velY: 2.2,
+      maxAge: isShortDigit ? 0.65 : 1.05,
+      velY: isShortDigit ? 1.4 : 2.3,
     });
   }
 
@@ -625,8 +823,10 @@ export class VfxSystem {
       }
       const t = ft.age / ft.maxAge;
       ft.sprite.position.y += ft.velY * step * (1 - t * 0.65);
-      const pop = t < 0.14 ? 0.45 + (t / 0.14) * 0.72 : t < 0.25 ? 1.17 - ((t - 0.14) / 0.11) * 0.17 : 1.0;
-      ft.sprite.scale.set(2.4 * pop, 0.9 * pop, 1);
+      const pop = t < 0.14 ? 0.45 + (t / 0.14) * 0.76 : t < 0.26 ? 1.21 - ((t - 0.14) / 0.12) * 0.21 : 1.0;
+      const bx = (ft.sprite.userData.baseScaleX as number) ?? 2.8;
+      const by = (ft.sprite.userData.baseScaleY as number) ?? 1.0;
+      ft.sprite.scale.set(bx * pop, by * pop, 1);
       ft.material.opacity = t > 0.55 ? Math.max(0, 1 - (t - 0.55) / 0.45) : 1;
     }
   }
@@ -647,6 +847,7 @@ export class VfxSystem {
     this.flatRingGeo.dispose();
     this.starGeo.dispose();
     this.sphereGeo.dispose();
+    this.confettiGeo.dispose();
 
     this.scene.remove(this.group);
   }

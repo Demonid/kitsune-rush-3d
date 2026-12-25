@@ -229,11 +229,12 @@ export class InputManager {
       const gpRollEdge = gpRoll && !this.prevGpRoll;
       const gpTriggerEdge = gpTriggerPound && !this.prevGpTriggerPound;
 
-      gpRollPressed = gpRollEdge && playerGrounded;
-      // Ground Pound in mid-air via Down+B, B/RB, or LT/RT triggers
+      const gpHoldingDown = gpY < -0.45;
+      gpRollPressed = gpRollEdge && (playerGrounded || !gpHoldingDown);
+      // Ground Pound in mid-air via Down+B/RB or LT/RT triggers
       gpGroundPoundPressed =
         !playerGrounded &&
-        (gpTriggerEdge || gpRollEdge || (gpY < -0.55 && gpRollEdge));
+        (gpTriggerEdge || (gpHoldingDown && gpRollEdge));
       gpPhasePressed = gpPhase && !this.prevGpPhase;
       gpPausePressed = gpPause && !this.prevGpPause;
       gpResetPressed = gpReset && !this.prevGpReset;

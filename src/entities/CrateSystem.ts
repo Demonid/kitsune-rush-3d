@@ -23,6 +23,24 @@ export interface CrateCallbacks {
   onDamageEnemies?: (pos: Vec3, radius: number) => void;
 }
 
+interface DebrisShard {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+  age: number;
+  maxAge: number;
+  gravity: number;
+}
+
+interface NitroBubble {
+  mesh: THREE.Mesh;
+  velY: number;
+  driftX: number;
+  age: number;
+  maxAge: number;
+  baseScale: number;
+}
+
 export const CRATE_SIZE = 1.2;
 
 interface CrateRuntime {
@@ -65,6 +83,17 @@ export class CrateSystem {
   );
   private readonly extraGeometries: THREE.BufferGeometry[] = [];
   private readonly extraMaterials: THREE.Material[] = [];
+  private readonly plankGeo = new THREE.BoxGeometry(0.62, 0.14, 0.22);
+  private readonly plateGeo = new THREE.BoxGeometry(0.46, 0.42, 0.08);
+  private readonly bubbleGeo = new THREE.SphereGeometry(0.11, 8, 6);
+  private readonly bubbleMat = new THREE.MeshBasicMaterial({
+    color: 0xd8ff4a,
+    transparent: true,
+    opacity: 0.9,
+  });
+  private readonly debrisMats = new Map<number, THREE.MeshStandardMaterial>();
+  private readonly debris: DebrisShard[] = [];
+  private readonly bubbles: NitroBubble[] = [];
   private elapsedTime = 0;
   private totalCount = 0;
   private brokenCount = 0;
@@ -170,7 +199,7 @@ export class CrateSystem {
                 : 0,
     };
     if (tex) matParams.map = tex;
-    if (!isMetal && this.textures) {
+    if (!isMetal && this.textures?.woodBump) {
       matParams.bumpMap = this.textures.woodBump;
       matParams.bumpScale = 0.04;
     }
@@ -474,10 +503,20 @@ export class CrateSystem {
   private armTnt(c: CrateRuntime): void {
     c.tntArmed = true;
     c.tntTimer = 3.0;
-    c.tntLastBeep = 4;
-    c.squash = 0.65;
+    c.tntLastBeep = 3;
+    c.squash = 0.85;
     this.callbacks.onSfx?.('tnt_tick', 0.95);
-    this.vfx.spawnFloatingText({ x: c.def.pos.x, y: c.def.pos.y + 1.2, z: 0 }, '3', '#ff5252');
+    this.vfx.spawnFloatingText(
+      { x: c.def.pos.x, y: c.def.pos.y + 1.48, z: 0 },
+      '3',
+      '#ff5252'
+    );
+    this.vfx.emit({
+      type: 'shockwave',
+      pos: { x: c.def.pos.x, y: c.def.pos.y, z: 0 },
+      color: 0xff5252,
+      scale: 0.55,
+    });
   }
 
   private activateDetonatorCrate(c: CrateRuntime): void {
@@ -565,8 +604,73 @@ export class CrateSystem {
     this.callbacks.onHitStop?.(0.025);
     this.callbacks.onShake?.(0.14);
 
-    this.vfx.emit({ type: 'splinter', pos: { ...c.def.pos }, color, scale: 1.05 });
-    this.vfx.emit({ type: 'hit_pop', pos: { ...c.def.pos }, color: 0xffe8a3, scale: 0.85 });
+    this.vfx.emit({ type: 'splinter', pos: { ...c.def.pos }, color, scale: 1.15 });
+    this.vfx.emit({ type: 'hit_pop', pos: { ...c.def.pos }, color: 0xffe8a3, scale: 0.95 });
+    this.spawnShatterDebris(
+      c.def.pos,
+      color,
+      c.def.kind === 'iron' || c.def.kind === 'iron_bounce' || c.def.kind === 'detonator'
+    );
+  }
+
+  private getDebrisMat(color: number, isMetal: boolean): THREE.MeshStandardMaterial {
+    const key = color + (isMetal ? 0x1000000 : 0);
+    let mat = this.debrisMats.get(key);
+    if (!mat) {
+      mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: isMetal ? 0.32 : 0.72,
+        metalness: isMetal ? 0.75 : 0.08,
+      });
+      this.debrisMats.set(key, mat);
+    }
+    return mat;
+  }
+
+  private spawnShatterDebris(pos: Vec3, color: number, isMetal: boolean): void {
+    const mat = this.getDebrisMat(color, isMetal);
+    const geo = isMetal ? this.plateGeo : this.plankGeo;
+    const count = isMetal ? 7 : 8;
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(
+        pos.x + (Math.random() - 0.5) * 0.65,
+        pos.y + (Math.random() - 0.5) * 0.65,
+        (Math.random() - 0.5) * 0.65
+      );
+      mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      this.group.add(mesh);
+      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+      const spd = 3.2 + Math.random() * 4.8;
+      this.debris.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(angle) * spd, 4.2 + Math.random() * 5.2, (Math.random() - 0.5) * 4.2),
+        rotVel: new THREE.Vector3(
+          (Math.random() - 0.5) * 16,
+          (Math.random() - 0.5) * 16,
+          (Math.random() - 0.5) * 16
+        ),
+        age: 0,
+        maxAge: 0.65 + Math.random() * 0.35,
+        gravity: isMetal ? -28 : -22,
+      });
+    }
+  }
+
+  private spawnNitroBubble(x: number, y: number): void {
+    const mesh = new THREE.Mesh(this.bubbleGeo, this.bubbleMat);
+    mesh.position.set(x + (Math.random() - 0.5) * 0.85, y + 0.58, (Math.random() - 0.5) * 0.5);
+    const baseScale = 0.55 + Math.random() * 0.75;
+    mesh.scale.setScalar(baseScale);
+    this.group.add(mesh);
+    this.bubbles.push({
+      mesh,
+      velY: 1.6 + Math.random() * 1.4,
+      driftX: (Math.random() - 0.5) * 0.65,
+      age: 0,
+      maxAge: 0.58 + Math.random() * 0.35,
+      baseScale,
+    });
   }
 
   private explodeCrate(c: CrateRuntime, hurtsPlayerClose: boolean): void {
@@ -597,6 +701,7 @@ export class CrateSystem {
       color: isNitro ? 0xb9ff4a : 0xffab40,
       scale: 1.25,
     });
+    this.spawnShatterDebris(pos, isNitro ? 0x76ff03 : 0xff5252, false);
 
     // Chain-react nearby crates in XY
     const chainR = 3.6;
@@ -662,20 +767,29 @@ export class CrateSystem {
         const ceilSec = Math.ceil(c.tntTimer);
         if (ceilSec < c.tntLastBeep && ceilSec > 0) {
           c.tntLastBeep = ceilSec;
-          this.callbacks.onSfx?.('tnt_tick', 1.0 + (3 - ceilSec) * 0.22);
+          this.callbacks.onSfx?.('tnt_tick', 1.0 + (3 - ceilSec) * 0.24);
           this.vfx.spawnFloatingText(
-            { x: c.def.pos.x, y: c.def.pos.y + 1.25, z: 0 },
+            { x: c.def.pos.x, y: c.def.pos.y + 1.48, z: 0 },
             String(ceilSec),
-            ceilSec === 1 ? '#ffeb3b' : '#ff5252'
+            ceilSec === 1 ? '#ffeb3b' : '#ff9800'
           );
+          this.vfx.emit({
+            type: 'shockwave',
+            pos: { x: c.def.pos.x, y: c.def.pos.y, z: 0 },
+            color: ceilSec === 1 ? 0xffeb3b : 0xff5252,
+            scale: 0.58 + (3 - ceilSec) * 0.16,
+          });
         }
-        const flashRate = c.tntTimer < 1.0 ? 22 : 10;
+        const urgency = (3 - Math.max(0, c.tntTimer)) / 3;
+        const flashRate = c.tntTimer < 1.0 ? 26 : c.tntTimer < 2.0 ? 15 : 9;
         const flash = Math.sin(this.elapsedTime * flashRate) > 0;
-        c.material.emissive.setHex(flash ? 0xff2a00 : 0x440000);
-        c.material.emissiveIntensity = flash ? 1.55 : 0.25;
-        const swell = 1 + (3 - Math.max(0, c.tntTimer)) * 0.055 + (flash ? 0.04 : 0);
-        c.mesh.scale.set(swell, swell, swell);
-        c.mesh.position.x = c.basePos.x + (Math.random() - 0.5) * 0.06;
+        c.material.emissive.setHex(flash ? (c.tntTimer < 1.0 ? 0xff5500 : 0xff1e00) : 0x520000);
+        c.material.emissiveIntensity = flash ? 1.85 + urgency * 0.65 : 0.28;
+        const pulse = Math.abs(Math.sin(this.elapsedTime * (flashRate * 0.5)));
+        const swell = 1 + urgency * 0.14 + pulse * (0.06 + urgency * 0.07);
+        c.mesh.scale.set(swell, swell * (flash ? 0.94 : 1.04), swell);
+        const jitter = 0.04 + urgency * 0.09;
+        c.mesh.position.x = c.basePos.x + (Math.random() - 0.5) * jitter;
 
         if (c.tntTimer <= 0) {
           this.explodeCrate(c, true);
@@ -686,24 +800,27 @@ export class CrateSystem {
       if (c.def.kind === 'nitro') {
         c.nitroPhase += dt * 4.4;
         const hopRaw = Math.sin(c.nitroPhase);
-        const hop = hopRaw > 0.35 ? (hopRaw - 0.35) * 0.42 : 0;
+        const hop = hopRaw > 0.35 ? (hopRaw - 0.35) * 0.48 : 0;
         c.mesh.position.y = c.basePos.y + hop;
-        c.material.emissiveIntensity = 0.5 + Math.max(0, hopRaw) * 0.65;
+        c.material.emissiveIntensity = 0.62 + Math.max(0, hopRaw) * 0.95;
         c.collider.pos.y = c.basePos.y + hop;
 
         c.nitroBubbleTimer -= dt;
         if (c.nitroBubbleTimer <= 0) {
-          c.nitroBubbleTimer = 0.65 + Math.random() * 0.55;
-          this.vfx.emit({
-            type: 'sparkle',
-            pos: {
-              x: c.def.pos.x + (Math.random() - 0.5) * 0.7,
-              y: c.mesh.position.y + 0.65,
-              z: 0,
-            },
-            color: 0xb9ff4a,
-            scale: 0.42,
-          });
+          c.nitroBubbleTimer = 0.32 + Math.random() * 0.32;
+          this.spawnNitroBubble(c.def.pos.x, c.mesh.position.y);
+          if (Math.random() < 0.55) {
+            this.vfx.emit({
+              type: 'sparkle',
+              pos: {
+                x: c.def.pos.x + (Math.random() - 0.5) * 0.72,
+                y: c.mesh.position.y + 0.68,
+                z: 0,
+              },
+              color: 0xd4ff3f,
+              scale: 0.48,
+            });
+          }
         }
 
         // Strict 2.5D XY touch hazard
@@ -717,16 +834,59 @@ export class CrateSystem {
         }
       }
     }
+
+    // Update tumbling 3D plank/plate debris shards
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i];
+      d.age += dt;
+      if (d.age >= d.maxAge) {
+        this.group.remove(d.mesh);
+        this.debris.splice(i, 1);
+        continue;
+      }
+      d.vel.y += d.gravity * dt;
+      d.mesh.position.addScaledVector(d.vel, dt);
+      d.mesh.rotation.x += d.rotVel.x * dt;
+      d.mesh.rotation.y += d.rotVel.y * dt;
+      d.mesh.rotation.z += d.rotVel.z * dt;
+      const t = d.age / d.maxAge;
+      const sc = t > 0.65 ? Math.max(0.01, (1 - t) / 0.35) : 1;
+      d.mesh.scale.setScalar(sc);
+    }
+
+    // Update glowing rising Nitro bubbles
+    for (let i = this.bubbles.length - 1; i >= 0; i--) {
+      const b = this.bubbles[i];
+      b.age += dt;
+      if (b.age >= b.maxAge) {
+        this.group.remove(b.mesh);
+        this.bubbles.splice(i, 1);
+        continue;
+      }
+      const t = b.age / b.maxAge;
+      b.mesh.position.y += b.velY * dt;
+      b.mesh.position.x += b.driftX * dt;
+      const swell = b.baseScale * (t < 0.75 ? 0.6 + t * 0.95 : Math.max(0.01, (1 - t) / 0.25 * 1.3));
+      b.mesh.scale.setScalar(swell);
+    }
   }
 
   public dispose(): void {
     this.disposed = true;
     this.scene.remove(this.group);
     this.sharedBoxGeo.dispose();
+    this.plankGeo.dispose();
+    this.plateGeo.dispose();
+    this.bubbleGeo.dispose();
+    this.bubbleMat.dispose();
+    for (const m of this.debrisMats.values()) m.dispose();
+    this.debrisMats.clear();
     for (const g of this.extraGeometries) g.dispose();
     for (const m of this.extraMaterials) m.dispose();
     this.extraGeometries.length = 0;
     this.extraMaterials.length = 0;
+    this.debris.length = 0;
+    this.bubbles.length = 0;
     this.crates.clear();
     this.crateList.length = 0;
   }

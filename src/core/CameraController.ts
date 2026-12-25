@@ -24,9 +24,13 @@ export class CameraController {
 
   private peekX = 0;
   private peekY = 0;
+  private shakeEnabled = true;
   private shakeTimer = 0;
   private shakeDuration = 0.001;
   private shakeIntensity = 0;
+  private bossIntroTimer = 0;
+  private bossIntroDuration = 0.75;
+  private bossIntroCenter: Vec3 | null = null;
   private baseFov = SIDE_FOV;
   private targetFov = SIDE_FOV;
   private currentFov = SIDE_FOV;
@@ -54,7 +58,23 @@ export class CameraController {
     return 'side';
   }
 
+  public setShakeEnabled(enabled: boolean): void {
+    this.shakeEnabled = enabled;
+    if (!enabled) {
+      this.shakeTimer = 0;
+      this.shakeIntensity = 0;
+    }
+  }
+
+  public triggerBossIntro(center: Vec3, duration = 0.75): void {
+    this.bossIntroCenter = { x: center.x, y: center.y, z: 0 };
+    this.bossIntroDuration = Math.max(0.25, duration);
+    this.bossIntroTimer = this.bossIntroDuration;
+    this.punchFov(-2.8, duration * 0.85);
+  }
+
   public addShake(intensity: number, duration: number): void {
+    if (!this.shakeEnabled) return;
     if (intensity >= this.shakeIntensity * (this.shakeTimer / Math.max(0.001, this.shakeDuration))) {
       this.shakeIntensity = Math.min(1.4, intensity);
       this.shakeDuration = Math.max(0.05, duration);
@@ -76,6 +96,8 @@ export class CameraController {
     this.currentZ = SIDE_Z;
     this.peekX = 0;
     this.peekY = 0;
+    this.bossIntroTimer = 0;
+    this.bossIntroCenter = null;
     this.currentFov = SIDE_FOV;
     this.targetFov = SIDE_FOV;
     this.camera.fov = SIDE_FOV;
@@ -180,6 +202,19 @@ export class CameraController {
       camPosY = focusY + 1.25;
     }
 
+    if (this.bossIntroTimer > 0 && this.bossIntroCenter) {
+      this.bossIntroTimer = Math.max(0, this.bossIntroTimer - dt);
+      const t = this.bossIntroTimer / Math.max(0.001, this.bossIntroDuration);
+      const ease = Math.sin(t * Math.PI);
+      focusX = THREE.MathUtils.lerp(focusX, this.bossIntroCenter.x, ease * 0.72);
+      focusY = THREE.MathUtils.lerp(focusY, this.bossIntroCenter.y + 2.1, ease * 0.65);
+      camPosX = focusX;
+      camPosY = focusY + 1.1;
+      if (this.bossIntroTimer <= 0) {
+        this.bossIntroCenter = null;
+      }
+    }
+
     this.tempDesiredPos.set(camPosX, camPosY, this.currentZ);
     this.tempDesiredLook.set(focusX, focusY, 0);
 
@@ -191,7 +226,7 @@ export class CameraController {
     // Apply screen shake
     let shakeX = 0;
     let shakeY = 0;
-    if (this.shakeTimer > 0) {
+    if (this.shakeEnabled && this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
       const decay = this.shakeTimer / this.shakeDuration;
       const amp = this.shakeIntensity * decay * decay;

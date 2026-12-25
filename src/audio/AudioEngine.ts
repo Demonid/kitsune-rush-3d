@@ -15,27 +15,37 @@ interface DrumHit {
   vel?: number;
 }
 
+interface ChordEvent {
+  step: number;
+  midis: number[];
+  len: number;
+  vel?: number;
+}
+
 interface TrackData {
   bpm: number;
-  stepsPerBeat: number; // 2 = eighth notes, 4 = sixteenth notes, 3 = triplets
+  stepsPerBeat: number; // 2 = eighth notes, 4 = sixteenth notes
   totalSteps: number;
   swing?: number; // 0..0.3
   leadWave: OscWave;
   leadFilter?: number;
   leadVol: number;
   leadDecay?: number;
+  leadSend?: number;
   bassWave: OscWave;
   bassFilter?: number;
   bassVol: number;
   chordWave: OscWave;
   chordFilter?: number;
   chordVol: number;
+  chordSend?: number;
   arpWave?: OscWave;
   arpVol?: number;
+  arpSend?: number;
   lead: TrackNote[];
   harmony?: TrackNote[];
   bass: TrackNote[];
-  chords: Array<{ step: number; midis: number[]; len: number; vel?: number }>;
+  chords: ChordEvent[];
   drums: DrumHit[];
 }
 
@@ -43,16 +53,36 @@ function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-function expandChords(
-  prog: Array<{ step: number; midis: number[]; len: number; vel?: number }>
-): Array<{ step: number; midis: number[]; len: number; vel?: number }> {
-  return prog;
+function shiftNotes(notes: TrackNote[], stepOffset: number, midiOffset = 0, velScale = 1): TrackNote[] {
+  return notes.map((n) => ({
+    step: n.step + stepOffset,
+    midi: n.midi + midiOffset,
+    len: n.len,
+    vel: (n.vel ?? 1) * velScale,
+  }));
+}
+
+function shiftChords(chords: ChordEvent[], stepOffset: number, midiOffset = 0): ChordEvent[] {
+  return chords.map((c) => ({
+    step: c.step + stepOffset,
+    midis: c.midis.map((m) => m + midiOffset),
+    len: c.len,
+    vel: c.vel,
+  }));
+}
+
+function shiftDrums(drums: DrumHit[], stepOffset: number): DrumHit[] {
+  return drums.map((d) => ({
+    step: d.step + stepOffset,
+    type: d.type,
+    vel: d.vel,
+  }));
 }
 
 function buildTracks(): Record<TrackName, TrackData> {
   // ---- MENU: Cheerful adventure marimba/bell waltz-pop (3/4 feel, 126 BPM) ----
-  // 8 bars * 6 eighth-note steps = 48 steps
-  const menuChords = expandChords([
+  // 16 bars (A + B sections) * 6 eighth-note steps = 96 steps
+  const menuChordsA: ChordEvent[] = [
     { step: 0, midis: [65, 69, 72], len: 6, vel: 0.7 },   // F
     { step: 6, midis: [67, 71, 74], len: 6, vel: 0.7 },   // G
     { step: 12, midis: [64, 67, 71], len: 6, vel: 0.7 },  // Em
@@ -61,8 +91,19 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 30, midis: [67, 71, 74], len: 6, vel: 0.7 },  // G
     { step: 36, midis: [60, 64, 67], len: 6, vel: 0.75 }, // C
     { step: 42, midis: [60, 64, 70], len: 6, vel: 0.65 }, // C7
-  ]);
-  const menuLead: TrackNote[] = [
+  ];
+  const menuChordsB: ChordEvent[] = [
+    { step: 48, midis: [65, 69, 72, 76], len: 6, vel: 0.72 }, // Fmaj7
+    { step: 54, midis: [67, 71, 74], len: 6, vel: 0.72 },     // G
+    { step: 60, midis: [64, 67, 71, 74], len: 6, vel: 0.72 }, // Em7
+    { step: 66, midis: [69, 72, 76], len: 6, vel: 0.72 },     // Am
+    { step: 72, midis: [62, 65, 69, 72], len: 6, vel: 0.74 }, // Dm7
+    { step: 78, midis: [65, 69, 72], len: 6, vel: 0.72 },     // F
+    { step: 84, midis: [67, 71, 74], len: 6, vel: 0.78 },     // G
+    { step: 90, midis: [67, 72, 76], len: 6, vel: 0.72 },     // C/G
+  ];
+  const menuChords = [...menuChordsA, ...menuChordsB];
+  const menuLeadA: TrackNote[] = [
     { step: 0, midi: 72, len: 2 }, { step: 2, midi: 77, len: 2 }, { step: 4, midi: 81, len: 2 },
     { step: 6, midi: 79, len: 3 }, { step: 9, midi: 74, len: 3 },
     { step: 12, midi: 76, len: 2 }, { step: 14, midi: 79, len: 2 }, { step: 16, midi: 83, len: 2 },
@@ -72,30 +113,56 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 36, midi: 76, len: 3 }, { step: 39, midi: 79, len: 3 },
     { step: 42, midi: 84, len: 3 }, { step: 45, midi: 79, len: 2 },
   ];
+  const menuLeadB: TrackNote[] = [
+    { step: 48, midi: 84, len: 2 }, { step: 50, midi: 81, len: 1 }, { step: 51, midi: 77, len: 3 },
+    { step: 54, midi: 83, len: 2 }, { step: 56, midi: 79, len: 2 }, { step: 58, midi: 74, len: 2 },
+    { step: 60, midi: 83, len: 2 }, { step: 62, midi: 84, len: 1 }, { step: 63, midi: 83, len: 3 },
+    { step: 66, midi: 81, len: 3 }, { step: 69, midi: 76, len: 3 },
+    { step: 72, midi: 86, len: 2 }, { step: 74, midi: 84, len: 2 }, { step: 76, midi: 81, len: 2 },
+    { step: 78, midi: 81, len: 2 }, { step: 80, midi: 77, len: 2 }, { step: 82, midi: 72, len: 2 },
+    { step: 84, midi: 79, len: 3 }, { step: 87, midi: 83, len: 3 },
+    { step: 90, midi: 84, len: 4 }, { step: 94, midi: 79, len: 2 },
+  ];
   const menuHarmony: TrackNote[] = [];
   for (const c of menuChords) {
     menuHarmony.push({ step: c.step, midi: c.midis[0] + 12, len: 1, vel: 0.55 });
     menuHarmony.push({ step: c.step + 2, midi: c.midis[1] + 12, len: 1, vel: 0.45 });
-    menuHarmony.push({ step: c.step + 4, midi: c.midis[2] + 12, len: 1, vel: 0.45 });
+    menuHarmony.push({ step: c.step + 4, midi: c.midis[2] + 12, len: 1, vel: 0.48 });
+    if (c.step >= 48) {
+      menuHarmony.push({ step: c.step + 3, midi: c.midis[0] + 24, len: 1, vel: 0.32 });
+    }
   }
-  const menuBass: TrackNote[] = [
+  const menuBassA: TrackNote[] = [
     { step: 0, midi: 41, len: 2 }, { step: 6, midi: 43, len: 2 },
     { step: 12, midi: 40, len: 2 }, { step: 18, midi: 45, len: 2 },
     { step: 24, midi: 38, len: 2 }, { step: 30, midi: 43, len: 2 },
     { step: 36, midi: 48, len: 2 }, { step: 42, midi: 48, len: 2 }, { step: 46, midi: 43, len: 1 },
   ];
+  const menuBassB: TrackNote[] = [
+    { step: 48, midi: 41, len: 2 }, { step: 52, midi: 48, len: 1 },
+    { step: 54, midi: 43, len: 2 }, { step: 58, midi: 50, len: 1 },
+    { step: 60, midi: 40, len: 2 }, { step: 64, midi: 47, len: 1 },
+    { step: 66, midi: 45, len: 2 }, { step: 70, midi: 52, len: 1 },
+    { step: 72, midi: 38, len: 2 }, { step: 78, midi: 41, len: 2 },
+    { step: 84, midi: 43, len: 2 }, { step: 90, midi: 48, len: 3 }, { step: 94, midi: 43, len: 1 },
+  ];
   const menuDrums: DrumHit[] = [];
-  for (let b = 0; b < 8; b++) {
+  for (let b = 0; b < 16; b++) {
     const s = b * 6;
-    menuDrums.push({ step: s, type: 'kick', vel: 0.5 });
+    menuDrums.push({ step: s, type: 'kick', vel: b >= 8 ? 0.56 : 0.48 });
     menuDrums.push({ step: s + 2, type: 'shaker', vel: 0.4 });
-    menuDrums.push({ step: s + 4, type: 'shaker', vel: 0.35 });
-    if (b % 2 === 1) menuDrums.push({ step: s + 4, type: 'chime', vel: 0.25 });
+    menuDrums.push({ step: s + 4, type: 'shaker', vel: 0.36 });
+    if (b >= 8) menuDrums.push({ step: s + 3, type: 'rim', vel: 0.25 });
+    if (b % 2 === 1) menuDrums.push({ step: s + 4, type: 'chime', vel: b >= 8 ? 0.32 : 0.24 });
+    if (b === 15) {
+      menuDrums.push({ step: s + 3, type: 'tom_hi', vel: 0.34 });
+      menuDrums.push({ step: s + 5, type: 'tom_lo', vel: 0.36 });
+    }
   }
 
   // ---- LEVEL 1: Bright sunlit marimba & flute (Bosque Ámbar, 134 BPM, G major) ----
-  // 8 bars * 8 eighth-notes = 64 steps
-  const l1Chords = [
+  // 16 bars (A + B catchy soaring variation) * 8 eighth-notes = 128 steps
+  const l1ChordsA: ChordEvent[] = [
     { step: 0, midis: [67, 71, 74], len: 8, vel: 0.55 },  // G
     { step: 8, midis: [62, 66, 69], len: 8, vel: 0.55 },  // D
     { step: 16, midis: [64, 67, 71], len: 8, vel: 0.55 }, // Em
@@ -105,7 +172,18 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 48, midis: [62, 66, 69], len: 8, vel: 0.55 }, // D
     { step: 56, midis: [62, 66, 72], len: 8, vel: 0.6 },  // D7
   ];
-  const l1Lead: TrackNote[] = [
+  const l1ChordsB: ChordEvent[] = [
+    { step: 64, midis: [60, 64, 67, 71], len: 8, vel: 0.58 }, // Cmaj7
+    { step: 72, midis: [62, 66, 69], len: 8, vel: 0.58 },     // D
+    { step: 80, midis: [67, 71, 74], len: 8, vel: 0.58 },     // G
+    { step: 88, midis: [64, 67, 71], len: 8, vel: 0.58 },     // Em
+    { step: 96, midis: [60, 64, 67], len: 8, vel: 0.6 },      // C
+    { step: 104, midis: [67, 71, 74], len: 8, vel: 0.58 },    // G
+    { step: 112, midis: [69, 72, 76], len: 8, vel: 0.6 },     // Am
+    { step: 120, midis: [62, 66, 69, 72], len: 8, vel: 0.64 },// D7
+  ];
+  const l1Chords = [...l1ChordsA, ...l1ChordsB];
+  const l1LeadA: TrackNote[] = [
     { step: 0, midi: 79, len: 2 }, { step: 2, midi: 74, len: 1 }, { step: 3, midi: 79, len: 2 }, { step: 5, midi: 83, len: 2 }, { step: 7, midi: 81, len: 1 },
     { step: 8, midi: 78, len: 2 }, { step: 10, midi: 74, len: 2 }, { step: 12, midi: 78, len: 2 }, { step: 14, midi: 81, len: 2 },
     { step: 16, midi: 79, len: 2 }, { step: 18, midi: 76, len: 1 }, { step: 19, midi: 79, len: 2 }, { step: 21, midi: 83, len: 2 }, { step: 23, midi: 86, len: 1 },
@@ -115,36 +193,56 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 48, midi: 78, len: 2 }, { step: 50, midi: 81, len: 2 }, { step: 52, midi: 86, len: 2 }, { step: 54, midi: 84, len: 2 },
     { step: 56, midi: 81, len: 3 }, { step: 59, midi: 78, len: 2 }, { step: 61, midi: 74, len: 2 },
   ];
+  const l1LeadB: TrackNote[] = [
+    { step: 64, midi: 84, len: 2 }, { step: 66, midi: 83, len: 1 }, { step: 67, midi: 79, len: 2 }, { step: 69, midi: 84, len: 3 },
+    { step: 72, midi: 86, len: 2 }, { step: 74, midi: 81, len: 2 }, { step: 76, midi: 86, len: 2 }, { step: 78, midi: 88, len: 2 },
+    { step: 80, midi: 91, len: 3 }, { step: 83, midi: 86, len: 2 }, { step: 85, midi: 83, len: 2 }, { step: 87, midi: 81, len: 1 },
+    { step: 88, midi: 79, len: 2 }, { step: 90, midi: 83, len: 2 }, { step: 92, midi: 88, len: 4 },
+    { step: 96, midi: 84, len: 2 }, { step: 98, midi: 86, len: 1 }, { step: 99, midi: 88, len: 2 }, { step: 101, midi: 84, len: 2 },
+    { step: 104, midi: 83, len: 2 }, { step: 106, midi: 79, len: 2 }, { step: 108, midi: 86, len: 3 },
+    { step: 112, midi: 88, len: 2 }, { step: 114, midi: 84, len: 2 }, { step: 116, midi: 81, len: 2 }, { step: 118, midi: 79, len: 2 },
+    { step: 120, midi: 81, len: 2 }, { step: 122, midi: 83, len: 1 }, { step: 123, midi: 81, len: 2 }, { step: 125, midi: 78, len: 2 },
+  ];
   const l1Harmony: TrackNote[] = [];
   for (const c of l1Chords) {
     for (let i = 0; i < 4; i++) {
       l1Harmony.push({ step: c.step + i * 2 + 1, midi: c.midis[i % 3], len: 1, vel: 0.45 });
     }
+    if (c.step >= 64) {
+      // Extra playful marimba high sparkle on B-section
+      l1Harmony.push({ step: c.step + 2, midi: c.midis[2] + 12, len: 1, vel: 0.36 });
+      l1Harmony.push({ step: c.step + 6, midi: c.midis[0] + 12, len: 1, vel: 0.36 });
+    }
   }
-  const l1BassRoots = [43, 38, 40, 48, 43, 48, 38, 38];
+  const l1BassRoots = [43, 38, 40, 48, 43, 48, 38, 38, 48, 38, 43, 40, 48, 43, 45, 38];
   const l1Bass: TrackNote[] = [];
   l1BassRoots.forEach((r, bar) => {
     const s = bar * 8;
     l1Bass.push({ step: s, midi: r, len: 2 });
     l1Bass.push({ step: s + 3, midi: r + 7, len: 1 });
     l1Bass.push({ step: s + 4, midi: r, len: 2 });
-    l1Bass.push({ step: s + 6, midi: r + 7, len: 2 });
+    l1Bass.push({ step: s + 6, midi: r + (bar >= 8 ? 12 : 7), len: 2 });
   });
   const l1Drums: DrumHit[] = [];
-  for (let bar = 0; bar < 8; bar++) {
+  for (let bar = 0; bar < 16; bar++) {
     const s = bar * 8;
-    l1Drums.push({ step: s, type: 'kick', vel: 0.8 });
-    l1Drums.push({ step: s + 2, type: 'snare', vel: 0.55 });
-    l1Drums.push({ step: s + 4, type: 'kick', vel: 0.72 });
-    l1Drums.push({ step: s + 5, type: 'kick', vel: 0.4 });
-    l1Drums.push({ step: s + 6, type: 'snare', vel: 0.6 });
+    l1Drums.push({ step: s, type: 'kick', vel: 0.82 });
+    l1Drums.push({ step: s + 2, type: 'snare', vel: 0.56 });
+    l1Drums.push({ step: s + 4, type: 'kick', vel: 0.74 });
+    l1Drums.push({ step: s + 5, type: 'kick', vel: 0.42 });
+    l1Drums.push({ step: s + 6, type: 'snare', vel: 0.62 });
     for (let h = 0; h < 8; h++) {
-      l1Drums.push({ step: s + h, type: h % 2 === 1 ? 'open_hat' : 'hat', vel: h % 2 === 1 ? 0.3 : 0.25 });
+      l1Drums.push({ step: s + h, type: h % 2 === 1 ? 'open_hat' : 'hat', vel: h % 2 === 1 ? 0.31 : 0.25 });
+    }
+    if (bar === 7 || bar === 15) {
+      l1Drums.push({ step: s + 5, type: 'tom_hi', vel: 0.52 });
+      l1Drums.push({ step: s + 6, type: 'tom_lo', vel: 0.56 });
+      l1Drums.push({ step: s + 7, type: 'chime', vel: 0.32 });
     }
   }
 
   // ---- LEVEL 2: Bouncy tropical DKC drums & brassy pluck (Ruinas de la Cascada, 118 BPM) ----
-  const l2Chords = [
+  const l2ChordsA: ChordEvent[] = [
     { step: 0, midis: [62, 65, 69], len: 8, vel: 0.5 },   // Dm
     { step: 8, midis: [67, 70, 74], len: 8, vel: 0.5 },   // Gm
     { step: 16, midis: [62, 65, 69], len: 8, vel: 0.5 },  // Dm
@@ -154,7 +252,18 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 48, midis: [69, 73, 76], len: 8, vel: 0.55 }, // A
     { step: 56, midis: [62, 65, 69], len: 8, vel: 0.55 }, // Dm
   ];
-  const l2Lead: TrackNote[] = [
+  const l2ChordsB: ChordEvent[] = [
+    { step: 64, midis: [58, 62, 65], len: 8, vel: 0.54 }, // Bb
+    { step: 72, midis: [60, 64, 67], len: 8, vel: 0.54 }, // C
+    { step: 80, midis: [62, 65, 69], len: 8, vel: 0.56 }, // Dm
+    { step: 88, midis: [65, 69, 72], len: 8, vel: 0.56 }, // F
+    { step: 96, midis: [67, 70, 74], len: 8, vel: 0.58 }, // Gm
+    { step: 104, midis: [65, 69, 72], len: 8, vel: 0.56 },// F
+    { step: 112, midis: [69, 73, 76], len: 8, vel: 0.6 }, // A
+    { step: 120, midis: [69, 73, 79], len: 8, vel: 0.62 },// A7
+  ];
+  const l2Chords = [...l2ChordsA, ...l2ChordsB];
+  const l2LeadA: TrackNote[] = [
     { step: 0, midi: 69, len: 2 }, { step: 2, midi: 74, len: 2 }, { step: 5, midi: 77, len: 2 }, { step: 7, midi: 76, len: 1 },
     { step: 8, midi: 74, len: 3 }, { step: 11, midi: 70, len: 2 }, { step: 13, midi: 74, len: 2 },
     { step: 16, midi: 77, len: 2 }, { step: 18, midi: 76, len: 1 }, { step: 19, midi: 74, len: 2 }, { step: 21, midi: 72, len: 2 },
@@ -164,13 +273,23 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 48, midi: 73, len: 2 }, { step: 50, midi: 76, len: 2 }, { step: 52, midi: 81, len: 2 }, { step: 54, midi: 79, len: 2 },
     { step: 56, midi: 74, len: 4 }, { step: 61, midi: 72, len: 2 },
   ];
+  const l2LeadB: TrackNote[] = [
+    { step: 64, midi: 82, len: 2 }, { step: 66, midi: 77, len: 2 }, { step: 68, midi: 74, len: 2 }, { step: 70, midi: 77, len: 2 },
+    { step: 72, midi: 79, len: 2 }, { step: 74, midi: 76, len: 1 }, { step: 75, midi: 72, len: 2 }, { step: 77, midi: 76, len: 3 },
+    { step: 80, midi: 81, len: 3 }, { step: 83, midi: 77, len: 2 }, { step: 85, midi: 74, len: 2 }, { step: 87, midi: 76, len: 1 },
+    { step: 88, midi: 77, len: 2 }, { step: 90, midi: 81, len: 2 }, { step: 92, midi: 84, len: 4 },
+    { step: 96, midi: 82, len: 2 }, { step: 98, midi: 79, len: 2 }, { step: 100, midi: 74, len: 2 }, { step: 102, midi: 79, len: 2 },
+    { step: 104, midi: 81, len: 3 }, { step: 107, midi: 77, len: 2 }, { step: 109, midi: 74, len: 2 },
+    { step: 112, midi: 81, len: 2 }, { step: 114, midi: 85, len: 2 }, { step: 116, midi: 81, len: 2 }, { step: 118, midi: 76, len: 2 },
+    { step: 120, midi: 79, len: 3 }, { step: 123, midi: 76, len: 2 }, { step: 125, midi: 73, len: 2 },
+  ];
   const l2Harmony: TrackNote[] = [];
-  for (let s = 0; s < 64; s += 2) {
+  for (let s = 0; s < 128; s += 2) {
     const bar = Math.floor(s / 8);
     const ch = l2Chords[bar].midis;
-    l2Harmony.push({ step: s + 1, midi: ch[(s / 2) % 3], len: 1, vel: 0.45 });
+    l2Harmony.push({ step: s + 1, midi: ch[(s / 2) % 3] + (bar >= 8 ? 12 : 0), len: 1, vel: bar >= 8 ? 0.48 : 0.42 });
   }
-  const l2Roots = [38, 43, 38, 36, 41, 43, 45, 38];
+  const l2Roots = [38, 43, 38, 36, 41, 43, 45, 38, 34, 36, 38, 41, 43, 41, 45, 45];
   const l2Bass: TrackNote[] = [];
   l2Roots.forEach((r, bar) => {
     const s = bar * 8;
@@ -180,27 +299,37 @@ function buildTracks(): Record<TrackName, TrackData> {
     l2Bass.push({ step: s + 7, midi: r + 7, len: 1 });
   });
   const l2Drums: DrumHit[] = [];
-  for (let bar = 0; bar < 8; bar++) {
+  for (let bar = 0; bar < 16; bar++) {
     const s = bar * 8;
     l2Drums.push({ step: s, type: 'kick', vel: 0.85 });
     l2Drums.push({ step: s + 1, type: 'tom_lo', vel: 0.5 });
     l2Drums.push({ step: s + 2, type: 'rim', vel: 0.5 });
-    l2Drums.push({ step: s + 3, type: 'tom_hi', vel: 0.6 });
+    l2Drums.push({ step: s + 3, type: 'tom_hi', vel: 0.62 });
     l2Drums.push({ step: s + 4, type: 'kick', vel: 0.78 });
     l2Drums.push({ step: s + 5, type: 'tom_hi', vel: 0.55 });
     l2Drums.push({ step: s + 6, type: 'rim', vel: 0.55 });
-    l2Drums.push({ step: s + 7, type: 'tom_lo', vel: 0.6 });
-    for (let h = 0; h < 8; h++) l2Drums.push({ step: s + h, type: 'shaker', vel: h % 2 === 0 ? 0.35 : 0.2 });
+    l2Drums.push({ step: s + 7, type: 'tom_lo', vel: 0.62 });
+    for (let h = 0; h < 8; h++) l2Drums.push({ step: s + h, type: 'shaker', vel: h % 2 === 0 ? 0.36 : 0.22 });
+    if (bar === 7 || bar === 15) {
+      l2Drums.push({ step: s + 6, type: 'chime', vel: 0.3 });
+    }
   }
 
   // ---- LEVEL 3: Mystical pentatonic koto/synth pads (Santuario Crepuscular, 104 BPM) ----
-  const l3Chords = [
+  const l3ChordsA: ChordEvent[] = [
     { step: 0, midis: [57, 64, 67], len: 16, vel: 0.55 }, // Am7
     { step: 16, midis: [53, 60, 64], len: 16, vel: 0.55 }, // Fmaj7
     { step: 32, midis: [55, 62, 67], len: 16, vel: 0.55 }, // G
     { step: 48, midis: [52, 59, 64], len: 16, vel: 0.55 }, // Em
   ];
-  const l3Lead: TrackNote[] = [
+  const l3ChordsB: ChordEvent[] = [
+    { step: 64, midis: [62, 65, 69, 72], len: 16, vel: 0.58 }, // Dm7
+    { step: 80, midis: [57, 60, 64, 67], len: 16, vel: 0.58 }, // Am7
+    { step: 96, midis: [53, 57, 60, 64], len: 16, vel: 0.6 },  // Fmaj7
+    { step: 112, midis: [52, 56, 59, 64], len: 16, vel: 0.6 }, // E
+  ];
+  const l3Chords = [...l3ChordsA, ...l3ChordsB];
+  const l3LeadA: TrackNote[] = [
     { step: 0, midi: 76, len: 3 }, { step: 3, midi: 79, len: 2 }, { step: 5, midi: 81, len: 3 },
     { step: 8, midi: 84, len: 4 }, { step: 12, midi: 81, len: 2 }, { step: 14, midi: 79, len: 2 },
     { step: 16, midi: 76, len: 3 }, { step: 19, midi: 72, len: 2 }, { step: 21, midi: 74, len: 3 },
@@ -210,36 +339,52 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 48, midi: 76, len: 4 }, { step: 52, midi: 74, len: 2 }, { step: 54, midi: 71, len: 2 },
     { step: 56, midi: 72, len: 6 }, { step: 62, midi: 76, len: 2 },
   ];
+  const l3LeadB: TrackNote[] = [
+    { step: 64, midi: 81, len: 4 }, { step: 68, midi: 84, len: 2 }, { step: 70, midi: 86, len: 2 },
+    { step: 72, midi: 89, len: 4 }, { step: 76, midi: 86, len: 2 }, { step: 78, midi: 84, len: 2 },
+    { step: 80, midi: 88, len: 4 }, { step: 84, midi: 84, len: 2 }, { step: 86, midi: 81, len: 2 },
+    { step: 88, midi: 79, len: 4 }, { step: 92, midi: 81, len: 4 },
+    { step: 96, midi: 84, len: 3 }, { step: 99, midi: 81, len: 2 }, { step: 101, midi: 79, len: 3 },
+    { step: 104, midi: 76, len: 4 }, { step: 108, midi: 79, len: 4 },
+    { step: 112, midi: 80, len: 3 }, { step: 115, midi: 83, len: 2 }, { step: 117, midi: 88, len: 3 },
+    { step: 120, midi: 83, len: 4 }, { step: 124, midi: 80, len: 4 },
+  ];
   const l3ArpPattern = [69, 72, 76, 79, 81, 79, 76, 72];
   const l3Harmony: TrackNote[] = [];
-  for (let s = 0; s < 64; s += 2) {
-    const shift = s >= 16 && s < 32 ? -4 : s >= 32 && s < 48 ? -2 : s >= 48 ? -5 : 0;
-    l3Harmony.push({ step: s, midi: l3ArpPattern[(s / 2) % l3ArpPattern.length] + shift, len: 1, vel: 0.48 });
+  for (let s = 0; s < 128; s += 2) {
+    const seg = Math.floor(s / 16);
+    const shifts = [0, -4, -2, -5, -7, 0, -4, -5];
+    l3Harmony.push({ step: s, midi: l3ArpPattern[(s / 2) % l3ArpPattern.length] + shifts[seg], len: 1, vel: seg >= 4 ? 0.52 : 0.45 });
   }
   const l3Bass: TrackNote[] = [
     { step: 0, midi: 45, len: 8 }, { step: 8, midi: 45, len: 8 },
     { step: 16, midi: 41, len: 8 }, { step: 24, midi: 41, len: 8 },
     { step: 32, midi: 43, len: 8 }, { step: 40, midi: 43, len: 8 },
     { step: 48, midi: 40, len: 8 }, { step: 56, midi: 40, len: 8 },
+    { step: 64, midi: 38, len: 8 }, { step: 72, midi: 45, len: 8 },
+    { step: 80, midi: 45, len: 8 }, { step: 88, midi: 43, len: 8 },
+    { step: 96, midi: 41, len: 8 }, { step: 104, midi: 41, len: 8 },
+    { step: 112, midi: 40, len: 8 }, { step: 120, midi: 40, len: 8 },
   ];
   const l3Drums: DrumHit[] = [];
-  for (let bar = 0; bar < 8; bar++) {
+  for (let bar = 0; bar < 16; bar++) {
     const s = bar * 8;
-    l3Drums.push({ step: s, type: 'taiko', vel: 0.72 });
-    l3Drums.push({ step: s + 4, type: 'taiko', vel: 0.45 });
-    l3Drums.push({ step: s + 6, type: 'rim', vel: 0.35 });
-    if (bar % 2 === 0) l3Drums.push({ step: s, type: 'chime', vel: 0.35 });
+    l3Drums.push({ step: s, type: 'taiko', vel: bar >= 8 ? 0.78 : 0.7 });
+    l3Drums.push({ step: s + 4, type: 'taiko', vel: 0.48 });
+    l3Drums.push({ step: s + 6, type: 'rim', vel: 0.36 });
+    if (bar >= 8) l3Drums.push({ step: s + 2, type: 'shaker', vel: 0.25 });
+    if (bar % 2 === 0) l3Drums.push({ step: s, type: 'chime', vel: bar >= 8 ? 0.42 : 0.34 });
   }
 
   // ---- LEVEL 4: Driving energetic synth-rock (Forja Volcánica, 152 BPM, E minor) ----
-  const l4Roots = [40, 40, 36, 38, 40, 40, 43, 42];
-  const l4Chords = l4Roots.map((r, i) => ({
+  const l4Roots = [40, 40, 36, 38, 40, 40, 43, 42, 36, 36, 38, 38, 40, 40, 43, 42];
+  const l4Chords: ChordEvent[] = l4Roots.map((r, i) => ({
     step: i * 8,
     midis: [r + 12, r + 19, r + 24],
     len: 4,
     vel: 0.6,
   }));
-  const l4Lead: TrackNote[] = [
+  const l4LeadA: TrackNote[] = [
     { step: 0, midi: 76, len: 2 }, { step: 2, midi: 76, len: 1 }, { step: 3, midi: 79, len: 2 }, { step: 5, midi: 78, len: 2 }, { step: 7, midi: 74, len: 1 },
     { step: 8, midi: 76, len: 3 }, { step: 11, midi: 71, len: 2 }, { step: 13, midi: 74, len: 3 },
     { step: 16, midi: 72, len: 2 }, { step: 18, midi: 76, len: 2 }, { step: 20, midi: 79, len: 2 }, { step: 22, midi: 76, len: 2 },
@@ -249,27 +394,47 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 48, midi: 84, len: 2 }, { step: 50, midi: 83, len: 2 }, { step: 52, midi: 79, len: 2 }, { step: 54, midi: 76, len: 2 },
     { step: 56, midi: 78, len: 2 }, { step: 58, midi: 78, len: 1 }, { step: 59, midi: 82, len: 2 }, { step: 61, midi: 83, len: 3 },
   ];
+  const l4LeadB: TrackNote[] = [
+    ...shiftNotes(l4LeadA.slice(0, 14), 64, 5, 1.05),
+    { step: 96, midi: 88, len: 2 }, { step: 98, midi: 86, len: 1 }, { step: 99, midi: 83, len: 2 }, { step: 101, midi: 79, len: 2 }, { step: 103, midi: 83, len: 1 },
+    { step: 104, midi: 88, len: 3 }, { step: 107, midi: 91, len: 2 }, { step: 109, midi: 88, len: 3 },
+    { step: 112, midi: 86, len: 2 }, { step: 114, midi: 83, len: 2 }, { step: 116, midi: 79, len: 2 }, { step: 118, midi: 83, len: 2 },
+    { step: 120, midi: 82, len: 2 }, { step: 122, midi: 82, len: 1 }, { step: 123, midi: 86, len: 2 }, { step: 125, midi: 83, len: 3 },
+  ];
+  const l4Harmony: TrackNote[] = [];
+  l4Roots.forEach((r, bar) => {
+    const s = bar * 8;
+    for (let i = 0; i < 8; i++) {
+      l4Harmony.push({ step: s + i, midi: r + 24 + [0, 7, 12, 7][i % 4], len: 1, vel: bar >= 8 ? 0.38 : 0.24 });
+    }
+  });
   const l4Bass: TrackNote[] = [];
   l4Roots.forEach((r, bar) => {
     const s = bar * 8;
     for (let i = 0; i < 8; i++) {
-      l4Bass.push({ step: s + i, midi: i % 2 === 0 ? r : r + 12, len: 1, vel: i % 2 === 0 ? 0.95 : 0.7 });
+      l4Bass.push({ step: s + i, midi: i % 2 === 0 ? r : r + 12, len: 1, vel: i % 2 === 0 ? 0.95 : 0.72 });
     }
   });
   const l4Drums: DrumHit[] = [];
-  for (let bar = 0; bar < 8; bar++) {
+  for (let bar = 0; bar < 16; bar++) {
     const s = bar * 8;
     l4Drums.push({ step: s, type: 'kick', vel: 0.95 });
     l4Drums.push({ step: s + 2, type: 'snare', vel: 0.8 });
-    l4Drums.push({ step: s + 3, type: 'kick', vel: 0.7 });
+    l4Drums.push({ step: s + 3, type: 'kick', vel: 0.72 });
     l4Drums.push({ step: s + 4, type: 'kick', vel: 0.9 });
-    l4Drums.push({ step: s + 6, type: 'snare', vel: 0.85 });
-    l4Drums.push({ step: s + 7, type: 'kick', vel: 0.55 });
+    l4Drums.push({ step: s + 6, type: 'snare', vel: 0.86 });
+    l4Drums.push({ step: s + 7, type: 'kick', vel: 0.58 });
     for (let h = 0; h < 8; h++) l4Drums.push({ step: s + h, type: h % 2 === 0 ? 'hat' : 'open_hat', vel: 0.35 });
+    if (bar === 7 || bar === 15) {
+      l4Drums.push({ step: s + 4, type: 'tom_hi', vel: 0.68 });
+      l4Drums.push({ step: s + 5, type: 'tom_hi', vel: 0.64 });
+      l4Drums.push({ step: s + 6, type: 'tom_lo', vel: 0.74 });
+      l4Drums.push({ step: s + 7, type: 'taiko', vel: 0.78 });
+    }
   }
 
   // ---- LEVEL 5: Soaring heroic starlight arpeggios (Ciudadela Estelar, 140 BPM) ----
-  const l5Chords = [
+  const l5ChordsA: ChordEvent[] = [
     { step: 0, midis: [59, 62, 66], len: 8, vel: 0.5 },   // Bm
     { step: 8, midis: [55, 59, 62], len: 8, vel: 0.5 },   // G
     { step: 16, midis: [62, 66, 69], len: 8, vel: 0.55 }, // D
@@ -279,7 +444,8 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 48, midis: [52, 55, 59], len: 8, vel: 0.55 }, // Em
     { step: 56, midis: [54, 58, 61], len: 8, vel: 0.6 },  // F#
   ];
-  const l5Lead: TrackNote[] = [
+  const l5Chords = [...l5ChordsA, ...shiftChords(l5ChordsA, 64, 0)];
+  const l5LeadA: TrackNote[] = [
     { step: 0, midi: 78, len: 2 }, { step: 2, midi: 83, len: 2 }, { step: 4, midi: 86, len: 3 }, { step: 7, midi: 85, len: 1 },
     { step: 8, midi: 83, len: 4 }, { step: 12, midi: 79, len: 2 }, { step: 14, midi: 78, len: 2 },
     { step: 16, midi: 81, len: 2 }, { step: 18, midi: 86, len: 2 }, { step: 20, midi: 90, len: 3 }, { step: 23, midi: 88, len: 1 },
@@ -289,41 +455,52 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 48, midi: 88, len: 3 }, { step: 51, midi: 86, len: 2 }, { step: 53, midi: 83, len: 3 },
     { step: 56, midi: 85, len: 3 }, { step: 59, midi: 82, len: 2 }, { step: 61, midi: 85, len: 3 },
   ];
+  const l5LeadB: TrackNote[] = [
+    { step: 64, midi: 90, len: 2 }, { step: 66, midi: 86, len: 2 }, { step: 68, midi: 83, len: 2 }, { step: 70, midi: 86, len: 2 },
+    { step: 72, midi: 91, len: 3 }, { step: 75, midi: 88, len: 2 }, { step: 77, midi: 86, len: 3 },
+    { step: 80, midi: 93, len: 2 }, { step: 82, midi: 90, len: 2 }, { step: 84, midi: 86, len: 2 }, { step: 86, midi: 90, len: 2 },
+    { step: 88, midi: 93, len: 4 }, { step: 92, midi: 88, len: 4 },
+    { step: 96, midi: 95, len: 2 }, { step: 98, midi: 93, len: 2 }, { step: 100, midi: 90, len: 2 }, { step: 102, midi: 86, len: 2 },
+    { step: 104, midi: 91, len: 3 }, { step: 107, midi: 86, len: 2 }, { step: 109, midi: 83, len: 3 },
+    { step: 112, midi: 88, len: 2 }, { step: 114, midi: 91, len: 2 }, { step: 116, midi: 95, len: 4 },
+    { step: 120, midi: 94, len: 3 }, { step: 123, midi: 90, len: 2 }, { step: 125, midi: 85, len: 3 },
+  ];
   const l5Harmony: TrackNote[] = [];
   for (const c of l5Chords) {
     for (let i = 0; i < 8; i++) {
-      l5Harmony.push({ step: c.step + i, midi: c.midis[i % 3] + (i >= 4 ? 24 : 12), len: 1, vel: 0.42 });
+      l5Harmony.push({ step: c.step + i, midi: c.midis[i % 3] + (i >= 4 ? 24 : 12), len: 1, vel: c.step >= 64 ? 0.46 : 0.4 });
     }
   }
   const l5Roots = [35, 43, 38, 45, 35, 43, 40, 42];
   const l5Bass: TrackNote[] = [];
-  l5Roots.forEach((r, bar) => {
+  [...l5Roots, ...l5Roots].forEach((r, bar) => {
     const s = bar * 8;
     l5Bass.push({ step: s, midi: r, len: 2 });
     l5Bass.push({ step: s + 2, midi: r + 12, len: 2 });
     l5Bass.push({ step: s + 4, midi: r, len: 2 });
     l5Bass.push({ step: s + 6, midi: r + 7, len: 2 });
   });
-  const l5Drums: DrumHit[] = [];
+  const l5DrumsA: DrumHit[] = [];
   for (let bar = 0; bar < 8; bar++) {
     const s = bar * 8;
-    l5Drums.push({ step: s, type: 'kick', vel: 0.85 });
-    l5Drums.push({ step: s + 2, type: 'snare', vel: 0.65 });
-    l5Drums.push({ step: s + 4, type: 'kick', vel: 0.8 });
-    l5Drums.push({ step: s + 6, type: 'snare', vel: 0.7 });
-    for (let h = 0; h < 8; h++) l5Drums.push({ step: s + h, type: h % 2 === 1 ? 'open_hat' : 'hat', vel: 0.28 });
-    if (bar % 4 === 0) l5Drums.push({ step: s, type: 'chime', vel: 0.4 });
+    l5DrumsA.push({ step: s, type: 'kick', vel: 0.85 });
+    l5DrumsA.push({ step: s + 2, type: 'snare', vel: 0.65 });
+    l5DrumsA.push({ step: s + 4, type: 'kick', vel: 0.8 });
+    l5DrumsA.push({ step: s + 6, type: 'snare', vel: 0.7 });
+    for (let h = 0; h < 8; h++) l5DrumsA.push({ step: s + h, type: h % 2 === 1 ? 'open_hat' : 'hat', vel: 0.28 });
+    if (bar % 4 === 0) l5DrumsA.push({ step: s, type: 'chime', vel: 0.4 });
   }
+  const l5Drums = [...l5DrumsA, ...shiftDrums(l5DrumsA, 64), { step: 125, type: 'tom_hi' as const, vel: 0.55 }, { step: 126, type: 'tom_lo' as const, vel: 0.62 }, { step: 127, type: 'chime' as const, vel: 0.45 }];
 
   // ---- BOSS: Intense dramatic theme (Lord Kitsunebi, 164 BPM, C harmonic minor) ----
-  const bRoots = [36, 36, 32, 31, 36, 39, 32, 31];
-  const bChords = bRoots.map((r, i) => ({
+  const bRoots = [36, 36, 32, 31, 36, 39, 32, 31, 36, 34, 32, 31, 36, 39, 41, 31];
+  const bChords: ChordEvent[] = bRoots.map((r, i) => ({
     step: i * 8,
-    midis: [r + 12, r + (i === 3 || i === 7 ? 16 : 15), r + 19],
+    midis: [r + 12, r + (i % 4 === 3 || i === 15 ? 16 : 15), r + 19],
     len: 3,
     vel: 0.68,
   }));
-  const bLead: TrackNote[] = [
+  const bLeadA: TrackNote[] = [
     { step: 0, midi: 72, len: 2 }, { step: 2, midi: 75, len: 1 }, { step: 3, midi: 74, len: 2 }, { step: 5, midi: 72, len: 2 }, { step: 7, midi: 71, len: 1 },
     { step: 8, midi: 72, len: 2 }, { step: 10, midi: 79, len: 3 }, { step: 13, midi: 78, len: 3 },
     { step: 16, midi: 80, len: 2 }, { step: 18, midi: 79, len: 1 }, { step: 19, midi: 75, len: 2 }, { step: 21, midi: 74, len: 3 },
@@ -333,6 +510,24 @@ function buildTracks(): Record<TrackName, TrackData> {
     { step: 48, midi: 80, len: 2 }, { step: 50, midi: 84, len: 2 }, { step: 52, midi: 80, len: 2 }, { step: 54, midi: 79, len: 2 },
     { step: 56, midi: 83, len: 2 }, { step: 58, midi: 86, len: 2 }, { step: 60, midi: 83, len: 2 }, { step: 62, midi: 79, len: 2 },
   ];
+  const bLeadB: TrackNote[] = [
+    { step: 64, midi: 84, len: 2 }, { step: 66, midi: 87, len: 1 }, { step: 67, midi: 86, len: 2 }, { step: 69, midi: 84, len: 2 }, { step: 71, midi: 83, len: 1 },
+    { step: 72, midi: 82, len: 2 }, { step: 74, midi: 86, len: 2 }, { step: 76, midi: 82, len: 2 }, { step: 78, midi: 79, len: 2 },
+    { step: 80, midi: 80, len: 2 }, { step: 82, midi: 84, len: 2 }, { step: 84, midi: 87, len: 2 }, { step: 86, midi: 84, len: 2 },
+    { step: 88, midi: 83, len: 2 }, { step: 90, midi: 79, len: 2 }, { step: 92, midi: 74, len: 2 }, { step: 94, midi: 79, len: 2 },
+    { step: 96, midi: 84, len: 2 }, { step: 98, midi: 83, len: 1 }, { step: 99, midi: 84, len: 2 }, { step: 101, midi: 87, len: 3 },
+    { step: 104, midi: 87, len: 2 }, { step: 106, midi: 86, len: 2 }, { step: 108, midi: 82, len: 2 }, { step: 110, midi: 79, len: 2 },
+    { step: 112, midi: 89, len: 2 }, { step: 114, midi: 84, len: 2 }, { step: 116, midi: 80, len: 2 }, { step: 118, midi: 84, len: 2 },
+    { step: 120, midi: 86, len: 2 }, { step: 122, midi: 83, len: 2 }, { step: 124, midi: 79, len: 2 }, { step: 126, midi: 74, len: 2 },
+  ];
+  const bHarmony: TrackNote[] = [];
+  bRoots.forEach((r, bar) => {
+    const s = bar * 8;
+    const triad = [r + 24, r + 27, r + 31, r + 36];
+    for (let i = 0; i < 8; i++) {
+      bHarmony.push({ step: s + i, midi: triad[i % 4], len: 1, vel: bar >= 8 ? 0.34 : 0.22 });
+    }
+  });
   const bBass: TrackNote[] = [];
   bRoots.forEach((r, bar) => {
     const s = bar * 8;
@@ -341,7 +536,7 @@ function buildTracks(): Record<TrackName, TrackData> {
     }
   });
   const bDrums: DrumHit[] = [];
-  for (let bar = 0; bar < 8; bar++) {
+  for (let bar = 0; bar < 16; bar++) {
     const s = bar * 8;
     bDrums.push({ step: s, type: 'taiko', vel: 0.95 });
     bDrums.push({ step: s, type: 'kick', vel: 0.9 });
@@ -352,49 +547,59 @@ function buildTracks(): Record<TrackName, TrackData> {
     bDrums.push({ step: s + 6, type: 'snare', vel: 0.9 });
     bDrums.push({ step: s + 7, type: 'tom_hi', vel: 0.6 });
     for (let h = 0; h < 8; h++) bDrums.push({ step: s + h, type: 'hat', vel: h % 2 === 0 ? 0.32 : 0.22 });
+    if (bar === 7 || bar === 15) {
+      bDrums.push({ step: s + 6, type: 'tom_lo', vel: 0.78 });
+      bDrums.push({ step: s + 7, type: 'chime', vel: 0.36 });
+    }
   }
 
   return {
     menu: {
       bpm: 126,
       stepsPerBeat: 2,
-      totalSteps: 48,
+      totalSteps: 96,
       leadWave: 'triangle',
-      leadFilter: 4200,
-      leadVol: 0.36,
-      leadDecay: 0.28,
+      leadFilter: 4400,
+      leadVol: 0.34,
+      leadDecay: 0.3,
+      leadSend: 0.38,
       bassWave: 'triangle',
       bassFilter: 580,
       bassVol: 0.38,
       chordWave: 'sine',
-      chordFilter: 1900,
+      chordFilter: 2100,
       chordVol: 0.13,
+      chordSend: 0.52,
       arpWave: 'sine',
-      arpVol: 0.18,
-      lead: menuLead,
+      arpVol: 0.17,
+      arpSend: 0.45,
+      lead: [...menuLeadA, ...menuLeadB],
       harmony: menuHarmony,
-      bass: menuBass,
+      bass: [...menuBassA, ...menuBassB],
       chords: menuChords,
       drums: menuDrums,
     },
     level1: {
       bpm: 134,
       stepsPerBeat: 2,
-      totalSteps: 64,
+      totalSteps: 128,
       swing: 0.06,
       leadWave: 'triangle',
-      leadFilter: 4400,
-      leadVol: 0.35,
-      leadDecay: 0.22,
+      leadFilter: 4500,
+      leadVol: 0.34,
+      leadDecay: 0.24,
+      leadSend: 0.34,
       bassWave: 'triangle',
       bassFilter: 720,
       bassVol: 0.4,
       chordWave: 'triangle',
       chordFilter: 2300,
       chordVol: 0.11,
+      chordSend: 0.46,
       arpWave: 'sine',
-      arpVol: 0.19,
-      lead: l1Lead,
+      arpVol: 0.18,
+      arpSend: 0.4,
+      lead: [...l1LeadA, ...l1LeadB],
       harmony: l1Harmony,
       bass: l1Bass,
       chords: l1Chords,
@@ -403,21 +608,24 @@ function buildTracks(): Record<TrackName, TrackData> {
     level2: {
       bpm: 118,
       stepsPerBeat: 2,
-      totalSteps: 64,
+      totalSteps: 128,
       swing: 0.1,
       leadWave: 'sawtooth',
-      leadFilter: 2600,
-      leadVol: 0.24,
-      leadDecay: 0.24,
+      leadFilter: 2650,
+      leadVol: 0.23,
+      leadDecay: 0.25,
+      leadSend: 0.32,
       bassWave: 'triangle',
       bassFilter: 780,
       bassVol: 0.44,
       chordWave: 'square',
       chordFilter: 1550,
-      chordVol: 0.075,
+      chordVol: 0.072,
+      chordSend: 0.42,
       arpWave: 'triangle',
-      arpVol: 0.19,
-      lead: l2Lead,
+      arpVol: 0.18,
+      arpSend: 0.38,
+      lead: [...l2LeadA, ...l2LeadB],
       harmony: l2Harmony,
       bass: l2Bass,
       chords: l2Chords,
@@ -426,20 +634,23 @@ function buildTracks(): Record<TrackName, TrackData> {
     level3: {
       bpm: 104,
       stepsPerBeat: 2,
-      totalSteps: 64,
+      totalSteps: 128,
       leadWave: 'sine',
-      leadFilter: 3400,
-      leadVol: 0.34,
-      leadDecay: 0.44,
+      leadFilter: 3500,
+      leadVol: 0.33,
+      leadDecay: 0.46,
+      leadSend: 0.52,
       bassWave: 'sine',
       bassFilter: 520,
       bassVol: 0.36,
       chordWave: 'triangle',
-      chordFilter: 1200,
+      chordFilter: 1300,
       chordVol: 0.14,
+      chordSend: 0.62,
       arpWave: 'triangle',
-      arpVol: 0.19,
-      lead: l3Lead,
+      arpVol: 0.18,
+      arpSend: 0.54,
+      lead: [...l3LeadA, ...l3LeadB],
       harmony: l3Harmony,
       bass: l3Bass,
       chords: l3Chords,
@@ -448,18 +659,24 @@ function buildTracks(): Record<TrackName, TrackData> {
     level4: {
       bpm: 152,
       stepsPerBeat: 2,
-      totalSteps: 64,
+      totalSteps: 128,
       leadWave: 'sawtooth',
-      leadFilter: 3400,
-      leadVol: 0.24,
-      leadDecay: 0.22,
+      leadFilter: 3500,
+      leadVol: 0.23,
+      leadDecay: 0.23,
+      leadSend: 0.28,
       bassWave: 'sawtooth',
       bassFilter: 780,
       bassVol: 0.28,
       chordWave: 'sawtooth',
-      chordFilter: 1650,
-      chordVol: 0.095,
-      lead: l4Lead,
+      chordFilter: 1700,
+      chordVol: 0.09,
+      chordSend: 0.38,
+      arpWave: 'square',
+      arpVol: 0.09,
+      arpSend: 0.42,
+      lead: [...l4LeadA, ...l4LeadB],
+      harmony: l4Harmony,
       bass: l4Bass,
       chords: l4Chords,
       drums: l4Drums,
@@ -467,20 +684,23 @@ function buildTracks(): Record<TrackName, TrackData> {
     level5: {
       bpm: 140,
       stepsPerBeat: 2,
-      totalSteps: 64,
+      totalSteps: 128,
       leadWave: 'square',
-      leadFilter: 3400,
-      leadVol: 0.22,
-      leadDecay: 0.28,
+      leadFilter: 3500,
+      leadVol: 0.21,
+      leadDecay: 0.29,
+      leadSend: 0.42,
       bassWave: 'sawtooth',
       bassFilter: 800,
       bassVol: 0.28,
       chordWave: 'triangle',
-      chordFilter: 2100,
-      chordVol: 0.13,
+      chordFilter: 2200,
+      chordVol: 0.125,
+      chordSend: 0.56,
       arpWave: 'triangle',
-      arpVol: 0.19,
-      lead: l5Lead,
+      arpVol: 0.18,
+      arpSend: 0.52,
+      lead: [...l5LeadA, ...l5LeadB],
       harmony: l5Harmony,
       bass: l5Bass,
       chords: l5Chords,
@@ -489,18 +709,24 @@ function buildTracks(): Record<TrackName, TrackData> {
     boss: {
       bpm: 164,
       stepsPerBeat: 2,
-      totalSteps: 64,
+      totalSteps: 128,
       leadWave: 'sawtooth',
-      leadFilter: 3600,
-      leadVol: 0.28,
+      leadFilter: 3700,
+      leadVol: 0.27,
       leadDecay: 0.22,
+      leadSend: 0.32,
       bassWave: 'sawtooth',
       bassFilter: 740,
       bassVol: 0.32,
       chordWave: 'sawtooth',
-      chordFilter: 1800,
-      chordVol: 0.11,
-      lead: bLead,
+      chordFilter: 1850,
+      chordVol: 0.105,
+      chordSend: 0.4,
+      arpWave: 'sawtooth',
+      arpVol: 0.085,
+      arpSend: 0.44,
+      lead: [...bLeadA, ...bLeadB],
+      harmony: bHarmony,
       bass: bBass,
       chords: bChords,
       drums: bDrums,
@@ -512,6 +738,7 @@ export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  private fxSendGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -519,39 +746,60 @@ export class AudioEngine {
   private sfxVolume = 0.8;
   private muted = false;
 
+  private currentIntensity = 1.0;
+  private targetIntensity = 1.0;
+
   private tracks: Record<TrackName, TrackData> = buildTracks();
   private currentTrack: TrackName | null = null;
   private currentStep = 0;
   private nextStepTime = 0;
   private schedulerId: number | null = null;
+  private hasUserGesture = false;
 
   private unlockHandler = (): void => {
+    this.hasUserGesture = true;
     this.unlock();
+    if (this.ctx && this.ctx.state === 'running' && typeof window !== 'undefined') {
+      window.removeEventListener('pointerdown', this.unlockHandler, { capture: true });
+      window.removeEventListener('keydown', this.unlockHandler, { capture: true });
+    }
   };
 
   constructor() {
     if (typeof window !== 'undefined') {
-      window.addEventListener('pointerdown', this.unlockHandler, { once: true, passive: true });
-      window.addEventListener('keydown', this.unlockHandler, { once: true, passive: true });
+      window.addEventListener('pointerdown', this.unlockHandler, { capture: true, passive: true });
+      window.addEventListener('keydown', this.unlockHandler, { capture: true, passive: true });
     }
   }
 
   public unlock(): void {
+    const userActivated =
+      this.hasUserGesture ||
+      (typeof navigator !== 'undefined' &&
+        Boolean((navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation?.hasBeenActive));
+    if (!userActivated) return;
+
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
 
       const comp = this.ctx.createDynamicsCompressor();
       comp.threshold.value = -12;
-      comp.knee.value = 20;
+      comp.knee.value = 18;
       comp.ratio.value = 3.5;
       comp.attack.value = 0.004;
       comp.release.value = 0.14;
 
       this.masterGain = this.ctx.createGain();
       this.musicGain = this.ctx.createGain();
+      this.fxSendGain = this.ctx.createGain();
       this.sfxGain = this.ctx.createGain();
+
+      // Build warm stereo slapback feedback delay + subtle room reverb bus
+      this.setupStudioSendBus(this.ctx, this.fxSendGain, this.musicGain);
 
       this.musicGain.connect(comp);
       this.sfxGain.connect(comp);
@@ -573,14 +821,92 @@ export class AudioEngine {
     }
   }
 
+  private setupStudioSendBus(ctx: AudioContext, sendIn: GainNode, musicOut: GainNode): void {
+    // Tone-shape the send bus so echoes stay lush, warm, and never muddy the low end
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 260;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2600;
+
+    sendIn.connect(hp);
+    hp.connect(lp);
+
+    // Stereo slapback cross-feedback delay (classic lush synth width)
+    const delayL = ctx.createDelay(0.6);
+    const delayR = ctx.createDelay(0.6);
+    delayL.delayTime.value = 0.185;
+    delayR.delayTime.value = 0.275;
+
+    const fbLR = ctx.createGain();
+    const fbRL = ctx.createGain();
+    fbLR.gain.value = 0.28;
+    fbRL.gain.value = 0.22;
+
+    const merger = ctx.createChannelMerger(2);
+    const delayWet = ctx.createGain();
+    delayWet.gain.value = 0.28;
+
+    lp.connect(delayL);
+    lp.connect(delayR);
+    delayL.connect(fbLR);
+    fbLR.connect(delayR);
+    delayR.connect(fbRL);
+    fbRL.connect(delayL);
+
+    delayL.connect(merger, 0, 0);
+    delayR.connect(merger, 0, 1);
+    merger.connect(delayWet);
+    delayWet.connect(musicOut);
+
+    // Subtle warm room reverb impulse via ConvolverNode (fallback safe)
+    try {
+      const convolver = ctx.createConvolver();
+      convolver.buffer = this.createRoomImpulse(ctx, 0.95, 2.8);
+      const revWet = ctx.createGain();
+      revWet.gain.value = 0.24;
+      lp.connect(convolver);
+      convolver.connect(revWet);
+      revWet.connect(musicOut);
+    } catch {
+      /* fallback cleanly to stereo delay bus only */
+    }
+  }
+
+  private createRoomImpulse(ctx: AudioContext, durationSec: number, decay: number): AudioBuffer {
+    const length = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+    const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buffer.getChannelData(ch);
+      let lpState = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        const env = Math.pow(1 - t, decay);
+        const white = Math.random() * 2 - 1;
+        // One-pole lowpass for warm velvety studio decay
+        lpState = lpState * 0.62 + white * 0.38;
+        data[i] = lpState * env * 0.55;
+      }
+    }
+    return buffer;
+  }
+
   public playTrack(track: TrackName): void {
     if (this.currentTrack === track && this.schedulerId !== null) return;
     this.currentTrack = track;
     this.currentStep = 0;
+    this.targetIntensity = 1.0;
+    this.currentIntensity = 1.0;
     if (this.ctx) {
       this.nextStepTime = this.ctx.currentTime + 0.06;
       this.startScheduler();
     }
+  }
+
+  public setIntensity(scale: number): void {
+    this.targetIntensity = Math.max(1.0, Math.min(1.15, Number.isFinite(scale) ? scale : 1.0));
   }
 
   public stopMusic(): void {
@@ -609,7 +935,8 @@ export class AudioEngine {
   public playSfx(sfx: SfxName, pitchScale = 1): void {
     if (this.muted) return;
     if (!this.ctx || !this.sfxGain) {
-      this.unlock();
+      if (this.hasUserGesture) this.unlock();
+      else return;
     }
     const ctx = this.ctx;
     const out = this.sfxGain;
@@ -644,6 +971,63 @@ export class AudioEngine {
       case 'roll': {
         this.noiseBurst(ctx, out, t, 0.18, 900 * p, 0.18, 'lowpass');
         this.tone(ctx, out, 'sawtooth', 240 * p, 120 * p, t, 0.16, 0.14, 900);
+        break;
+      }
+      case 'air_dash': {
+        // Blazing Foxfire whoosh + peach-fire crackle + bright harmonic glint
+        this.noiseBurst(ctx, out, t, 0.24, 2100 * p, 0.26, 'bandpass');
+        this.noiseBurst(ctx, out, t + 0.03, 0.16, 4200 * p, 0.12, 'highpass');
+        this.tone(ctx, out, 'sawtooth', 280 * p, 1180 * p, t, 0.16, 0.16, 2600);
+        this.tone(ctx, out, 'triangle', 560 * p, 1480 * p, t + 0.015, 0.18, 0.22);
+        this.tone(ctx, out, 'sine', 1020 * p, 1980 * p, t + 0.04, 0.14, 0.12);
+        break;
+      }
+      case 'skid': {
+        // Crisp braking scuff on ground
+        this.noiseBurst(ctx, out, t, 0.12, 1450 * p, 0.19, 'bandpass');
+        this.tone(ctx, out, 'triangle', 460 * p, 210 * p, t, 0.09, 0.12);
+        break;
+      }
+      case 'fever': {
+        // Jubilant golden Kitsune Fever activation cascade
+        this.tone(ctx, out, 'sine', 130, 48, t, 0.25, 0.32);
+        const arp = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+        arp.forEach((n, i) => {
+          this.tone(ctx, out, 'triangle', n * p, n * 1.01 * p, t + i * 0.042, 0.34, 0.2);
+          this.tone(ctx, out, 'sine', n * 1.5 * p, n * 1.5 * p, t + i * 0.042 + 0.02, 0.24, 0.08);
+        });
+        this.noiseBurst(ctx, out, t + 0.06, 0.32, 5200, 0.12, 'highpass');
+        break;
+      }
+      case 'boss_roar': {
+        // Ominous resonant boss entrance roar + taiko slam
+        this.noiseBurst(ctx, out, t, 0.68, 520, 0.38, 'lowpass');
+        this.noiseBurst(ctx, out, t + 0.05, 0.52, 1250, 0.22, 'bandpass');
+        this.tone(ctx, out, 'sawtooth', 142 * p, 52 * p, t, 0.62, 0.34, 480);
+        this.tone(ctx, out, 'sawtooth', 212 * p, 72 * p, t + 0.02, 0.56, 0.24, 720);
+        this.tone(ctx, out, 'sine', 110, 36, t, 0.48, 0.42);
+        break;
+      }
+      case 'boss_ko': {
+        // Massive cinematic KO explosion + triumphant sparkle tail
+        this.noiseBurst(ctx, out, t, 0.78, 620, 0.52, 'lowpass');
+        this.noiseBurst(ctx, out, t + 0.08, 0.45, 2200, 0.26, 'bandpass');
+        this.tone(ctx, out, 'sawtooth', 180 * p, 28, t, 0.72, 0.4, 420);
+        this.tone(ctx, out, 'sine', 145 * p, 24, t, 0.8, 0.48);
+        const fanfare = [523.25, 659.25, 783.99, 1046.5];
+        fanfare.forEach((n, i) => {
+          this.tone(ctx, out, 'triangle', n * p, n * p, t + 0.28 + i * 0.065, 0.48, 0.16);
+        });
+        break;
+      }
+      case 'rank_s': {
+        // Radiant shimmering S-Rank fanfare
+        const chord = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98];
+        chord.forEach((n, i) => {
+          this.tone(ctx, out, 'triangle', n * p, n * p, t + i * 0.052, 0.55, 0.19);
+          this.tone(ctx, out, 'sine', n * 2 * p, n * 2 * p, t + i * 0.052 + 0.03, 0.36, 0.075);
+        });
+        this.noiseBurst(ctx, out, t + 0.1, 0.36, 6200, 0.09, 'highpass');
         break;
       }
       case 'stomp': {
@@ -753,7 +1137,6 @@ export class AudioEngine {
         break;
       }
       case 'wall_jump': {
-        // Crisp rising percussive pop for snappy 2.5D wall-jump chains
         this.tone(ctx, out, 'triangle', 340 * p, 840 * p, t, 0.1, 0.28);
         this.tone(ctx, out, 'sine', 560 * p, 1180 * p, t + 0.018, 0.09, 0.18);
         this.noiseBurst(ctx, out, t, 0.055, 2200 * p, 0.14, 'bandpass');
@@ -769,8 +1152,8 @@ export class AudioEngine {
   public dispose(): void {
     this.stopMusic();
     if (typeof window !== 'undefined') {
-      window.removeEventListener('pointerdown', this.unlockHandler);
-      window.removeEventListener('keydown', this.unlockHandler);
+      window.removeEventListener('pointerdown', this.unlockHandler, { capture: true });
+      window.removeEventListener('keydown', this.unlockHandler, { capture: true });
     }
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
@@ -798,7 +1181,14 @@ export class AudioEngine {
       if (!this.ctx || !this.currentTrack || !this.musicGain) return;
       if (this.ctx.state !== 'running') return;
       const track = this.tracks[this.currentTrack];
-      const stepDur = 60 / track.bpm / track.stepsPerBeat;
+
+      // Smoothly glide tempo intensity toward target (1.0 .. 1.15)
+      this.currentIntensity += (this.targetIntensity - this.currentIntensity) * 0.08;
+      if (Math.abs(this.targetIntensity - this.currentIntensity) < 0.001) {
+        this.currentIntensity = this.targetIntensity;
+      }
+      const effBpm = track.bpm * this.currentIntensity;
+      const stepDur = 60 / effBpm / track.stepsPerBeat;
       const scheduleAhead = 0.14;
 
       if (this.nextStepTime < this.ctx.currentTime - 0.1) {
@@ -818,8 +1208,11 @@ export class AudioEngine {
   private scheduleStep(track: TrackData, step: number, time: number, stepDur: number): void {
     const ctx = this.ctx!;
     const out = this.musicGain!;
+    const send = this.fxSendGain;
+    // Slight brightness boost when Fever / Final Boss intensity rises
+    const brightBoost = 1 + (this.currentIntensity - 1) * 1.8;
 
-    // Lead melody
+    // Lead melody (sent to warm stereo delay + reverb bus)
     for (const n of track.lead) {
       if (n.step === step) {
         const dur = Math.max(0.08, n.len * stepDur * 0.92);
@@ -831,13 +1224,15 @@ export class AudioEngine {
           time,
           dur,
           track.leadVol * (n.vel ?? 1),
-          track.leadFilter ?? 2600,
-          track.leadDecay ?? dur
+          (track.leadFilter ?? 2600) * brightBoost,
+          track.leadDecay ?? dur,
+          send,
+          track.leadSend ?? 0.34
         );
       }
     }
 
-    // Harmony / marimba / koto / arp
+    // Harmony / marimba / koto / arp (sent lushly to stereo delay + reverb bus)
     if (track.harmony && track.arpWave && track.arpVol) {
       for (const n of track.harmony) {
         if (n.step === step) {
@@ -850,14 +1245,16 @@ export class AudioEngine {
             time,
             dur,
             track.arpVol * (n.vel ?? 1),
-            2800,
-            dur
+            2900 * brightBoost,
+            dur,
+            send,
+            track.arpSend ?? 0.44
           );
         }
       }
     }
 
-    // Bass
+    // Bass (kept tight & dry for studio punch)
     for (const n of track.bass) {
       if (n.step === step) {
         const dur = Math.max(0.08, n.len * stepDur * 0.88);
@@ -869,13 +1266,13 @@ export class AudioEngine {
           time,
           dur,
           track.bassVol * (n.vel ?? 1),
-          track.bassFilter ?? 600,
+          (track.bassFilter ?? 600) * (1 + (this.currentIntensity - 1) * 0.6),
           dur
         );
       }
     }
 
-    // Chords (warm pad / stab)
+    // Chords (warm pad / stab routed heavily through stereo delay + reverb)
     for (const c of track.chords) {
       if (c.step === step) {
         const dur = Math.max(0.12, c.len * stepDur * 0.95);
@@ -889,8 +1286,10 @@ export class AudioEngine {
             time,
             dur,
             perNoteVol,
-            track.chordFilter ?? 1500,
-            dur
+            (track.chordFilter ?? 1500) * brightBoost,
+            dur,
+            send,
+            track.chordSend ?? 0.48
           );
         }
       }
@@ -913,7 +1312,9 @@ export class AudioEngine {
     dur: number,
     vol: number,
     filterHz: number,
-    decay: number
+    decay: number,
+    sendBus?: AudioNode | null,
+    sendAmt = 0
   ): void {
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
@@ -923,20 +1324,27 @@ export class AudioEngine {
     osc.frequency.setValueAtTime(freq, time);
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(filterHz, time);
-    filter.Q.value = 0.8;
+    filter.frequency.setValueAtTime(Math.min(12000, filterHz), time);
+    filter.Q.value = 0.85;
 
     gain.gain.setValueAtTime(0.0001, time);
     gain.gain.linearRampToValueAtTime(vol, time + 0.01);
     const releaseStart = time + Math.min(dur, decay);
-    gain.gain.exponentialRampToValueAtTime(0.0001, Math.max(time + 0.04, releaseStart + 0.04));
+    gain.gain.exponentialRampToValueAtTime(0.0001, Math.max(time + 0.04, releaseStart + 0.045));
 
     osc.connect(filter);
     filter.connect(gain);
     gain.connect(out);
 
+    if (sendBus && sendAmt > 0) {
+      const sg = ctx.createGain();
+      sg.gain.value = sendAmt;
+      gain.connect(sg);
+      sg.connect(sendBus);
+    }
+
     osc.start(time);
-    osc.stop(Math.max(time + 0.05, releaseStart + 0.06));
+    osc.stop(Math.max(time + 0.05, releaseStart + 0.065));
   }
 
   private playDrum(ctx: AudioContext, out: AudioNode, type: DrumHit['type'], time: number, vel: number): void {
@@ -953,7 +1361,6 @@ export class AudioEngine {
         g.connect(out);
         osc.start(time);
         osc.stop(time + 0.17);
-        // Subtle beater click for crisp punch
         this.noiseBurst(ctx, out, time, 0.018, 2800, 0.09 * vel, 'bandpass');
         break;
       }
@@ -1022,8 +1429,9 @@ export class AudioEngine {
         break;
       }
       case 'chime': {
-        this.tone(ctx, out, 'sine', 1760, 1760, time, 0.5, 0.14 * vel);
-        this.tone(ctx, out, 'sine', 2637, 2637, time + 0.02, 0.35, 0.08 * vel);
+        const target = this.fxSendGain ?? out;
+        this.tone(ctx, out, 'sine', 1760, 1760, time, 0.5, 0.13 * vel);
+        this.tone(ctx, target, 'sine', 2637, 2637, time + 0.02, 0.35, 0.09 * vel);
         break;
       }
     }
